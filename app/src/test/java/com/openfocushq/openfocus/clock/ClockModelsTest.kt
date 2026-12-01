@@ -67,12 +67,39 @@ class ClockModelsTest {
 
     @Test fun snoozeWinsAndOneOffAlarmsTurnOffAfterRinging() {
         val now = at(2026, 12, 1, 7, 0)
-        val a = AlarmSchedule.afterRing(Alarm("a", 7, 0))
+        val a = AlarmSchedule.afterRing(Alarm("a", 7, 0), now)
         assertFalse(a.enabled)
         val snoozed = AlarmSchedule.snooze(a, now)
-        assertEquals(now + AlarmSchedule.SNOOZE_MS, AlarmSchedule.nextFire(snoozed, now, zone))
-        assertNull(AlarmSchedule.nextFire(snoozed, now + AlarmSchedule.SNOOZE_MS, zone))
-        assertTrue(AlarmSchedule.afterRing(Alarm("r", 7, 0, days = AlarmSchedule.EVERY_DAY)).enabled)
+        assertEquals(now + 10 * 60_000L, AlarmSchedule.nextFire(snoozed, now, zone))
+        assertNull(AlarmSchedule.nextFire(snoozed, now + 10 * 60_000L, zone))
+        assertTrue(AlarmSchedule.afterRing(Alarm("r", 7, 0, days = AlarmSchedule.EVERY_DAY), now).enabled)
+    }
+
+    @Test fun snoozeUsesTheAlarmsIntervalAndStopsAfterItsLimit() {
+        var a = Alarm("a", 7, 0, snoozeMinutes = 5, snoozeTimes = 2)
+        a = AlarmSchedule.snooze(a, 0)
+        assertEquals(5 * 60_000L, a.snoozedUntil)
+        // A ring from the snooze keeps the count...
+        a = AlarmSchedule.afterRing(a, 5 * 60_000L, fromSnooze = true)
+        a = AlarmSchedule.snooze(a, 5 * 60_000L)
+        assertEquals(2, a.snoozeCount)
+        assertFalse(a.canSnooze)
+        assertEquals(a, AlarmSchedule.snooze(a, 99))
+        // ...and the next scheduled ring starts afresh.
+        assertTrue(AlarmSchedule.afterRing(a, 0, fromSnooze = false).canSnooze)
+        assertFalse(Alarm("b", 7, 0, snoozeMinutes = 0).canSnooze)
+    }
+
+    @Test fun skipNextSkipsOneOccurrenceOnly() {
+        val now = at(2026, 12, 1, 6, 0) // Tuesday
+        val a = Alarm("a", 7, 0, days = AlarmSchedule.EVERY_DAY)
+        val skipped = AlarmSchedule.skipNext(a, now, zone)
+        assertEquals(at(2026, 12, 1, 7, 0), skipped.skipAt)
+        assertEquals(at(2026, 12, 2, 7, 0), AlarmSchedule.nextTrigger(skipped, now, zone))
+        // Once past the skipped time, it's forgotten after the next ring.
+        assertNull(AlarmSchedule.afterRing(skipped, at(2026, 12, 2, 7, 0)).skipAt)
+        // Skipping a one-off alarm just switches it off.
+        assertFalse(AlarmSchedule.skipNext(Alarm("b", 7, 0), now, zone).enabled)
     }
 
     @Test fun formatsDurations() {

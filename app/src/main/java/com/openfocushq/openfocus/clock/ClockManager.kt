@@ -26,13 +26,25 @@ enum class ClockTool(val route: String) {
 
 enum class RingKind { ALARM, TIMER }
 
-/** Something that is ringing right now. Lives in memory only, owned by [RingService]. */
-data class Ringing(val kind: RingKind, val alarmId: String?, val label: String)
+/**
+ * Something that is ringing right now. Lives in memory only, owned by [RingService].
+ * [ringtone] follows [Alarm.ringtone]: null = default alarm sound, [Alarm.SILENT] = none.
+ * For a timer, [canSnooze] means "+1 min" is offered.
+ */
+data class Ringing(
+    val kind: RingKind,
+    val alarmId: String?,
+    val label: String,
+    val ringtone: String? = null,
+    val vibrate: Boolean = true,
+    val canSnooze: Boolean = true,
+    val snoozeMinutes: Int = Alarm.DEFAULT_SNOOZE_MINUTES,
+)
 
 /**
- * Owns the stopwatch, the countdown timer and alarms. State is persisted in [ClockStore]; alarms and
- * the timer are handed to AlarmManager so they ring even when the app isn't running, and
- * [rescheduleAll] puts them back after a reboot, update or clock change.
+ * Owns the stopwatch, the countdown timer, timer presets and alarms. State is persisted in
+ * [ClockStore]; alarms and the timer are handed to AlarmManager so they ring even when the app
+ * isn't running, and [rescheduleAll] puts them back after a reboot, update or clock change.
  */
 class ClockManager(
     private val context: Context,
@@ -48,6 +60,9 @@ class ClockManager(
     /** The panel the Focus tab should show; notifications and deep links set it. */
     val tool = MutableStateFlow(ClockTool.FOCUS)
 
+    /** Floating timer / stopwatch window shown over other apps. */
+    val floating = FloatingClock(context, this)
+
     private val alarmManager: AlarmManager get() = context.getSystemService(AlarmManager::class.java)
 
     // ---- Stopwatch ----
@@ -60,6 +75,7 @@ class ClockManager(
     private fun updateStopwatch(f: (StopwatchState) -> StopwatchState) {
         val s = store.update { it.copy(stopwatch = f(it.stopwatch)) }.stopwatch
         Notifications.stopwatch(context, s, now())
+        if (s.idle) floating.hideIf(ClockTool.STOPWATCH)
     }
 
     // ---- Timer ----
@@ -83,6 +99,7 @@ class ClockManager(
         val endsAt = t.endsAt
         if (endsAt != null) setExact(endsAt, pi) else alarmManager.cancel(pi)
         Notifications.timer(context, t, now())
+        if (t.idle) floating.hideIf(ClockTool.TIMER)
     }
 
     /** Called by [ClockReceiver] when the timer's alarm goes off. */
@@ -95,13 +112,37 @@ class ClockManager(
             return
         }
         store.update { it.copy(timer = t.cancel()) }
-        Notifications.timer(context, value.timer, now())
-        ring(Ringing(RingKind.TIMER, null, t.label))
+        scheduleTimer()
+        val s = value.settings
+        ring(Ringing(RingKind.TIMER, null, t.label, s.timerRingtone, s.timerVibrate, canSnooze = true))
+    }
+
+    // ---- Timer presets ----
+
+    fun savePreset(preset: TimerPreset) = store.update { s ->
+        val exists = s.presets.any { it.id == preset.id }
+        s.copy(presets = if (exists) s.presets.map { if (it.id == preset.id) preset else it } else s.presets + preset)
+    }
+
+    fun newPreset(name: String, durationMs: Long) = TimerPreset(newId(), name.trim(), durationMs)
+
+    fun deletePreset(id: String) = store.update { s -> s.copy(presets = s.presets.filterNot { it.id == id }) }
+
+    fun startPreset(p: TimerPreset) = timerStart(p.durationMs, p.name)
+
+    // ---- Settings ----
+
+    fun updateSettings(f: (ClockSettings) -> ClockSettings) {
+        store.update { it.copy(settings = f(it.settings)) }
+        value.alarms.forEach { scheduleUpcoming(it) }
     }
 
     // ---- Alarms ----
 
-    fun newAlarm(hour: Int, minute: Int) = Alarm(id = newId(), hour = hour, minute = minute)
+    /** A new alarm with the user's default sound. */
+    fun newAlarm(hour: Int, minute: Int) = value.settings.let {
+        Alarm(id = newId(), hour = hour, minute = minute, ringtone = it.defaultRingtone, ringtoneName = it.defaultRingtoneName)
+    }
 
     fun saveAlarm(alarm: Alarm) {
         store.update { s ->
@@ -112,15 +153,38 @@ class ClockManager(
     }
 
     fun setAlarmEnabled(id: String, enabled: Boolean) {
-        val a = value.alarms.firstOrNull { it.id == id } ?: return
-        // Turning an alarm off also drops any pending snooze.
-        saveAlarm(a.copy(enabled = enabled, snoozedUntil = if (enabled) a.snoozedUntil else null))
+        val a = alarm(id) ?: return
+        // Turning an alarm off also drops any pending snooze and skip.
+        saveAlarm(
+            if (enabled) a.copy(enabled = true)
+            else a.copy(enabled = false, snoozedUntil = null, snoozeCount = 0, skipAt = null),
+        )
     }
 
-    fun deleteAlarm(id: String) {
-        alarmManager.cancel(alarmIntent(id))
-        store.update { s -> s.copy(alarms = s.alarms.filterNot { it.id == id }) }
+    fun deleteAlarm(id: String) = deleteAlarms(setOf(id))
+
+    /** Deletes several alarms at once (multi-select). */
+    fun deleteAlarms(ids: Set<String>) {
+        ids.forEach { id ->
+            alarmManager.cancel(alarmIntent(id))
+            alarmManager.cancel(upcomingIntent(id))
+            Notifications.cancelUpcoming(context, id)
+        }
+        store.update { s -> s.copy(alarms = s.alarms.filterNot { it.id in ids }) }
     }
+
+    /** Skips the next ring of a repeating alarm (switches a one-off alarm off). */
+    fun skipNext(id: String) {
+        val a = alarm(id) ?: return
+        saveAlarm(AlarmSchedule.skipNext(a, now()).copy(snoozeCount = 0))
+    }
+
+    fun unskip(id: String) {
+        val a = alarm(id) ?: return
+        saveAlarm(a.copy(skipAt = null))
+    }
+
+    fun alarm(id: String): Alarm? = value.alarms.firstOrNull { it.id == id }
 
     /** The soonest alarm that will ring, with its time. */
     fun nextAlarm(state: ClockState = value): Pair<Alarm, Long>? =
@@ -130,20 +194,59 @@ class ClockManager(
         val pi = alarmIntent(alarm.id)
         val at = AlarmSchedule.nextFire(alarm, now())
         if (at != null) setExact(at, pi) else alarmManager.cancel(pi)
+        scheduleUpcoming(alarm)
+    }
+
+    /** Posts (or schedules) the "upcoming alarm" notice [ClockSettings.UPCOMING_MS] before a scheduled ring. */
+    private fun scheduleUpcoming(alarm: Alarm) {
+        val pi = upcomingIntent(alarm.id)
+        alarmManager.cancel(pi)
+        Notifications.cancelUpcoming(context, alarm.id)
+        if (!value.settings.upcomingNotice) return
+        val at = AlarmSchedule.nextTrigger(alarm, now()) ?: return
+        val noticeAt = at - ClockSettings.UPCOMING_MS
+        // Not exact: a few minutes either way doesn't matter for a heads-up.
+        if (noticeAt <= now()) Notifications.upcoming(context, alarm, at)
+        else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, noticeAt, pi)
+    }
+
+    /** Called by [ClockReceiver] when it's time to show the upcoming-alarm notice. */
+    fun onUpcoming(id: String) {
+        val a = alarm(id) ?: return
+        val at = AlarmSchedule.nextTrigger(a, now()) ?: return
+        if (value.settings.upcomingNotice && at - now() <= ClockSettings.UPCOMING_MS + EARLY_FIRE_SLACK_MS) {
+            Notifications.upcoming(context, a, at)
+        } else {
+            scheduleUpcoming(a)
+        }
     }
 
     /** Called by [ClockReceiver] when an alarm goes off. */
     fun onAlarmFired(id: String) {
-        val a = value.alarms.firstOrNull { it.id == id } ?: return
-        val after = AlarmSchedule.afterRing(a)
+        val a = alarm(id) ?: return
+        val t = now()
+        val fromSnooze = a.snoozedUntil != null && a.snoozedUntil <= t + EARLY_FIRE_SLACK_MS
+        val after = AlarmSchedule.afterRing(a, t, fromSnooze)
         store.update { s -> s.copy(alarms = s.alarms.map { if (it.id == id) after else it }) }
         scheduleAlarm(after)
-        ring(Ringing(RingKind.ALARM, id, a.label))
+        Notifications.cancelUpcoming(context, id)
+        ring(Ringing(RingKind.ALARM, id, a.label, a.ringtone, a.vibrate, after.canSnooze, a.snoozeMinutes))
     }
 
-    fun snooze(id: String) {
-        val a = value.alarms.firstOrNull { it.id == id } ?: return
+    /** Snoozes a ringing alarm; returns false if it has no snoozes left. */
+    fun snooze(id: String): Boolean {
+        val a = alarm(id) ?: return false
+        if (!a.canSnooze) return false
         saveAlarm(AlarmSchedule.snooze(a, now()))
+        return true
+    }
+
+    /** Called by [RingService] when a ring ends without a snooze. */
+    fun onRingDismissed(r: Ringing) {
+        val id = r.alarmId ?: return
+        val a = alarm(id) ?: return
+        if (a.deleteAfterRing && !a.repeats) deleteAlarm(id)
+        else saveAlarm(a.copy(snoozeCount = 0, snoozedUntil = null))
     }
 
     // ---- Ringing ----
@@ -183,18 +286,17 @@ class ClockManager(
         if (!exact) alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
-    private fun alarmIntent(id: String): PendingIntent = PendingIntent.getBroadcast(
+    private fun broadcast(action: String, id: String?): PendingIntent = PendingIntent.getBroadcast(
         context, 0,
-        Intent(context, ClockReceiver::class.java).setAction(ClockReceiver.ACTION_ALARM)
-            .setData(Uri.parse("openfocus://alarm/$id")).putExtra(ClockReceiver.EXTRA_ID, id),
+        Intent(context, ClockReceiver::class.java).setAction(action).apply {
+            if (id != null) setData(Uri.parse("openfocus://alarm/$id")).putExtra(ClockReceiver.EXTRA_ID, id)
+        },
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun timerIntent(): PendingIntent = PendingIntent.getBroadcast(
-        context, 0,
-        Intent(context, ClockReceiver::class.java).setAction(ClockReceiver.ACTION_TIMER),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun alarmIntent(id: String) = broadcast(ClockReceiver.ACTION_ALARM, id)
+    private fun upcomingIntent(id: String) = broadcast(ClockReceiver.ACTION_UPCOMING, id)
+    private fun timerIntent() = broadcast(ClockReceiver.ACTION_TIMER, null)
 
     /** What tapping the alarm icon in the status bar / lock screen opens. */
     private fun showIntent(): PendingIntent = PendingIntent.getActivity(

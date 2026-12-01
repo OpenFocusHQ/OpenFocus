@@ -94,7 +94,7 @@ fun FocusScreen(nav: NavController) {
             }
             ClockTool.TIMER -> TimerPanel()
             ClockTool.STOPWATCH -> StopwatchPanel()
-            ClockTool.ALARMS -> AlarmsPanel()
+            ClockTool.ALARMS -> AlarmsPanel(nav)
         }
     }
 }

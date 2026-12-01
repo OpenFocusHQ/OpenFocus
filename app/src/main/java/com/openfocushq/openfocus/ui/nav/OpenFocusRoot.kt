@@ -30,6 +30,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.ui.components.appContainer
+import com.openfocushq.openfocus.ui.focus.AlarmEditorScreen
+import com.openfocushq.openfocus.ui.focus.ClockSettingsScreen
 import com.openfocushq.openfocus.ui.focus.FocusScreen
 import com.openfocushq.openfocus.ui.goals.GoalDetailScreen
 import com.openfocushq.openfocus.ui.goals.GoalEditorScreen
@@ -120,6 +122,10 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
             composable("goal/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
                 GoalDetailScreen(nav, it.arguments!!.getString("id")!!)
             }
+            composable("alarm_edit/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
+                AlarmEditorScreen(nav, it.arguments?.getString("id")?.takeIf { id -> id != "new" })
+            }
+            composable("clock_settings") { ClockSettingsScreen(nav) }
             composable("apps/{mode}", listOf(navArgument("mode") { type = NavType.StringType })) {
                 AppPickerScreen(nav, it.arguments!!.getString("mode")!!)
             }

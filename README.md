@@ -52,16 +52,32 @@ Dark theme: [`docs/screenshots/dark/`](docs/screenshots/dark)
 - Ending a session early still gives partial credit, so stopping is never worse than not starting.
 
 ### ⏰ Timer, stopwatch and alarms
-Three more tabs on the Focus screen:
+Three more tabs on the Focus screen, with roughly the feature set of a phone's built-in clock app:
 
-| Timer | Stopwatch | Alarms | Ringing |
-|---|---|---|---|
-| ![](docs/screenshots/timer.png) | ![](docs/screenshots/stopwatch.png) | ![](docs/screenshots/alarms.png) | ![](docs/screenshots/alarm_ringing.png) |
+| Timer | Common timers | Stopwatch | Alarms | Edit alarm | Select & delete | Ringing | Clock settings |
+|---|---|---|---|---|---|---|---|
+| ![](docs/screenshots/timer.png) | ![](docs/screenshots/timer_setup.png) | ![](docs/screenshots/stopwatch.png) | ![](docs/screenshots/alarms.png) | ![](docs/screenshots/alarm_editor.png) | ![](docs/screenshots/alarms_selecting.png) | ![](docs/screenshots/alarm_ringing.png) | ![](docs/screenshots/clock_settings.png) |
 
-- **Timer:** a countdown up to 23:59:59, with quick presets and an optional label. You can pause it, add a minute or cancel it from the app or from its notification.
+- **Timer:** set hours, minutes and seconds on scroll wheels. **Common timers** (e.g. *Tea · 3:00*) start with one tap; touch and hold one to rename, change or delete it. While it runs you can pause it, add a minute or cancel it, in the app or from its notification. It has its own sound and vibration setting.
 - **Stopwatch:** laps, with the fastest and slowest lap highlighted. It keeps running while the app is closed.
-- **Alarms:** one-off or repeating on chosen days (weekdays, every day, or any mix), with labels and a 10-minute snooze. A one-off alarm turns itself off after it rings.
-- Alarms and finished timers ring at alarm volume over the lock screen until you dismiss them, and they are set up again after a reboot or a time-zone change. On Android 12+ you may need to allow *exact alarms* (and on Android 14+, *full-screen alerts*); the app shows a banner with a button to the right setting.
+- **Floating window:** pop the running timer or stopwatch into a small bubble that stays on top of other apps. Drag it anywhere and tap it to come back. This needs the *display over other apps* permission.
+- **Alarms:**
+  - Repeat once, on weekdays, every day, or any mix of days. Each alarm can have a label.
+  - Its own **ringtone**: the default, any of the phone's sounds, an audio file, or silent.
+  - **Vibration** on or off.
+  - **Snooze interval** (off, or 5–30 min) and **snooze times** (1–10).
+  - **Skip next alarm** for repeating alarms.
+  - **Delete after ringing** for one-time alarms.
+  - Saving shows how long until the alarm rings.
+- **Delete several alarms at once:** touch and hold an alarm, tick others (or *All*), then delete them.
+- **Ringing:** the sound plays at alarm volume over the lock screen. Swipe up to stop it, or tap Snooze.
+- **Clock settings:**
+  - Ring duration (1–30 min). After it, the alarm snoozes if it can, otherwise it stops.
+  - What the volume buttons do while an alarm rings: change volume, snooze or stop.
+  - Gradually increase volume.
+  - An **upcoming alarm** notification an hour before, with *Skip this one*.
+  - The sound new alarms start with.
+- **Reliability:** alarms are set up again after a reboot or a time-zone change. On Android 12+, allow *exact alarms* (and on Android 14+, *full-screen alerts*); the app shows a banner with a button to the right setting.
 
 ### ✅ Habits
 - **Build** habits can be daily, on specific weekdays, or *N times per week*, with an optional count per day.

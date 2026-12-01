@@ -1,46 +1,36 @@
 package com.openfocushq.openfocus.ui.focus
 
-import android.Manifest
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import android.text.format.DateFormat
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PictureInPicture
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,48 +42,37 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import kotlinx.coroutines.delay
+import androidx.navigation.NavController
 import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
 import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.clock.StopwatchState
+import com.openfocushq.openfocus.clock.TimerPreset
 import com.openfocushq.openfocus.clock.TimerState
 import com.openfocushq.openfocus.clock.formatDuration
 import com.openfocushq.openfocus.ui.components.SectionHeader
 import com.openfocushq.openfocus.ui.components.appContainer
 import com.openfocushq.openfocus.ui.theme.NumberStyle
 import com.openfocushq.openfocus.ui.theme.Success
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.TextStyle
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ClockTabs(selected: ClockTool, onSelect: (ClockTool) -> Unit) {
@@ -119,81 +98,38 @@ fun ClockTabs(selected: ClockTool, onSelect: (ClockTool) -> Unit) {
     }
 }
 
-/** Ticks [now] while [active], [periodMs] apart. */
+/** Icon button that pops the timer or stopwatch out into a floating window over other apps. */
 @Composable
-private fun rememberNow(active: Boolean, periodMs: Long): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(active) {
-        now = System.currentTimeMillis()
-        while (active) { delay(periodMs); now = System.currentTimeMillis() }
-    }
-    return now
-}
-
-/** Asks for the notification permission (Android 13+) the first time a clock tool is started. */
-@Composable
-private fun rememberNotificationAsk(): () -> Unit {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    return { if (Build.VERSION.SDK_INT >= 33) launcher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-}
-
-@Composable
-private fun ProgressRing(fraction: Float, content: @Composable () -> Unit) {
-    val primary = MaterialTheme.colorScheme.primary
-    val track = MaterialTheme.colorScheme.primaryContainer
-    Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 18.dp.toPx()
-            val inset = stroke / 2
-            val s = Size(size.width - stroke, size.height - stroke)
-            drawArc(track, 0f, 360f, false, topLeft = Offset(inset, inset), size = s, style = Stroke(stroke))
-            drawArc(primary, -90f, 360f * fraction.coerceIn(0f, 1f), false, topLeft = Offset(inset, inset), size = s,
-                style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        content()
-    }
-}
-
-/** Warns when alarms can't ring exactly / full screen, with a button to the right system page. */
-@Composable
-private fun PermissionHints(fullScreen: Boolean) {
+private fun FloatingButton(tool: ClockTool) {
     val c = appContainer()
     val context = LocalContext.current
-    var exact by remember { mutableStateOf(c.clock.canScheduleExact()) }
-    var full by remember { mutableStateOf(c.clock.canUseFullScreen()) }
-    // Re-check when coming back from the settings page.
-    LifecycleResumeEffect(Unit) {
-        exact = c.clock.canScheduleExact()
-        full = c.clock.canUseFullScreen()
-        if (exact) c.clock.rescheduleAll()
-        onPauseOrDispose { }
-    }
-    val pkg = Uri.parse("package:${context.packageName}")
-    if (!exact && Build.VERSION.SDK_INT >= 31) {
-        Hint(stringResource(R.string.clock_exact_hint), stringResource(R.string.clock_allow)) {
-            runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)) }
+    val showing by c.clock.floating.showing.collectAsState()
+    var explain by remember { mutableStateOf(false) }
+    IconButton(onClick = {
+        when {
+            showing == tool -> c.clock.floating.hide()
+            c.clock.floating.canShow() -> c.clock.floating.show(tool)
+            else -> explain = true
         }
+    }) {
+        Icon(
+            Icons.Filled.PictureInPicture, stringResource(R.string.clock_floating_window),
+            tint = if (showing == tool) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
-    if (fullScreen && !full && Build.VERSION.SDK_INT >= 34) {
-        Hint(stringResource(R.string.clock_full_screen_hint), stringResource(R.string.clock_allow)) {
-            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)) }
-        }
-    }
-}
-
-@Composable
-private fun Hint(text: String, action: String, onClick: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
-            TextButton(onClick = onClick) { Text(action) }
-        }
+    if (explain) {
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text(stringResource(R.string.clock_floating_window)) },
+            text = { Text(stringResource(R.string.clock_floating_permission)) },
+            confirmButton = { TextButton(onClick = { explain = false; openOverlaySettings(context) }) { Text(stringResource(R.string.clock_allow)) } },
+            dismissButton = { TextButton(onClick = { explain = false }) { Text(stringResource(R.string.clock_cancel)) } },
+        )
     }
 }
 
 // ---------------------------------------------------------------- Timer
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimerPanel() {
     val c = appContainer()
@@ -202,7 +138,7 @@ fun TimerPanel() {
     val askNotifications = rememberNotificationAsk()
     PermissionHints(fullScreen = true)
     if (t.idle) {
-        TimerSetup(t) { duration, label ->
+        TimerSetup(t, state.presets) { duration, label ->
             askNotifications()
             c.clock.timerStart(duration, label)
         }
@@ -213,53 +149,122 @@ fun TimerPanel() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimerSetup(t: TimerState, onStart: (Long, String) -> Unit) {
+private fun TimerSetup(t: TimerState, presets: List<TimerPreset>, onStart: (Long, String) -> Unit) {
     val total = t.durationMs / 1000
     var h by remember { mutableIntStateOf((total / 3600).toInt()) }
     var m by remember { mutableIntStateOf((total / 60 % 60).toInt()) }
     var s by remember { mutableIntStateOf((total % 60).toInt()) }
-    var label by remember { mutableStateOf(t.label) }
+    var editing by remember { mutableStateOf<TimerPreset?>(null) }
+    var adding by remember { mutableStateOf(false) }
     val ms = (h * 3600L + m * 60L + s) * 1000L
+    val two = remember { (0..59).map { "%02d".format(it) } }
     Card(shape = RoundedCornerShape(24.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Stepper(h, 23, stringResource(R.string.clock_hours)) { h = it }
-                Text(":", style = NumberStyle)
-                Stepper(m, 59, stringResource(R.string.clock_minutes)) { m = it }
-                Text(":", style = NumberStyle)
-                Stepper(s, 59, stringResource(R.string.clock_seconds)) { s = it }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(1, 3, 5, 10, 15, 30, 60).forEach { min ->
-                    FilterChip(
-                        selected = ms == min * 60_000L,
-                        onClick = { h = min / 60; m = min % 60; s = 0 },
-                        label = { Text(stringResource(R.string.clock_n_min, min)) },
-                    )
+                LabeledWheel(stringResource(R.string.clock_hours)) {
+                    NumberWheel(two.take(24), h, { h = it }, stringResource(R.string.clock_hours))
+                }
+                Text(":", fontSize = 30.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                LabeledWheel(stringResource(R.string.clock_minutes)) {
+                    NumberWheel(two, m, { m = it }, stringResource(R.string.clock_minutes))
+                }
+                Text(":", fontSize = 30.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                LabeledWheel(stringResource(R.string.clock_seconds)) {
+                    NumberWheel(two, s, { s = it }, stringResource(R.string.clock_seconds))
                 }
             }
-            OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text(stringResource(R.string.clock_label_optional)) })
-            Button(onClick = { onStart(ms, label) }, enabled = ms > 0, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onStart(ms, "") }, enabled = ms > 0, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.clock_start))
             }
         }
     }
+    SectionHeader(stringResource(R.string.clock_common_timers)) {
+        TextButton(onClick = { adding = true }) {
+            Icon(Icons.Filled.Add, null)
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.add))
+        }
+    }
+    Text(stringResource(R.string.clock_common_timers_hint), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        presets.forEach { p -> PresetCard(p, onClick = { onStart(p.durationMs, p.name) }, onLongClick = { editing = p }) }
+    }
+    if (adding) PresetEditor(null, ms.takeIf { it > 0 } ?: 5 * 60_000L) { adding = false }
+    editing?.let { p -> PresetEditor(p, p.durationMs) { editing = null } }
 }
 
-/** A two-digit number with up/down arrows that wrap around. */
 @Composable
-private fun Stepper(value: Int, max: Int, description: String, onChange: (Int) -> Unit) {
+private fun LabeledWheel(label: String, wheel: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(onClick = { onChange(if (value >= max) 0 else value + 1) }) {
-            Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.clock_more, description))
-        }
-        Text("%02d".format(value), style = NumberStyle)
-        IconButton(onClick = { onChange(if (value <= 0) max else value - 1) }) {
-            Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.clock_less, description))
-        }
-        Text(description, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        wheel()
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PresetCard(p: TimerPreset, onClick: () -> Unit, onLongClick: () -> Unit) {
+    Card(
+        Modifier.widthIn(min = 100.dp).combinedClickable(
+            onClickLabel = stringResource(R.string.clock_start), onClick = onClick,
+            onLongClickLabel = stringResource(R.string.clock_edit), onLongClick = onLongClick,
+        ),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(formatDuration(p.durationMs), style = MaterialTheme.typography.titleLarge)
+            Text(p.name.ifBlank { stringResource(R.string.clock_timer) }, style = MaterialTheme.typography.bodySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** Add ([preset] null) or edit a common timer. */
+@Composable
+private fun PresetEditor(preset: TimerPreset?, initialMs: Long, onDone: () -> Unit) {
+    val c = appContainer()
+    val total = initialMs / 1000
+    var h by remember { mutableIntStateOf((total / 3600).toInt()) }
+    var m by remember { mutableIntStateOf((total / 60 % 60).toInt()) }
+    var s by remember { mutableIntStateOf((total % 60).toInt()) }
+    var name by remember { mutableStateOf(preset?.name ?: "") }
+    val ms = (h * 3600L + m * 60L + s) * 1000L
+    val two = remember { (0..59).map { "%02d".format(it) } }
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(stringResource(if (preset == null) R.string.clock_new_common_timer else R.string.clock_edit_common_timer)) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumberWheel(two.take(24), h, { h = it }, stringResource(R.string.clock_hours), width = 60.dp)
+                    Text(":", fontSize = 26.sp)
+                    NumberWheel(two, m, { m = it }, stringResource(R.string.clock_minutes), width = 60.dp)
+                    Text(":", fontSize = 26.sp)
+                    NumberWheel(two, s, { s = it }, stringResource(R.string.clock_seconds), width = 60.dp)
+                }
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(stringResource(R.string.clock_name)) })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = ms > 0, onClick = {
+                c.clock.savePreset(preset?.copy(name = name.trim(), durationMs = ms) ?: c.clock.newPreset(name, ms))
+                onDone()
+            }) { Text(stringResource(R.string.clock_save)) }
+        },
+        dismissButton = {
+            Row {
+                if (preset != null) {
+                    TextButton(onClick = { c.clock.deletePreset(preset.id); onDone() }) {
+                        Text(stringResource(R.string.clock_delete), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDone) { Text(stringResource(R.string.clock_cancel)) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -268,7 +273,10 @@ private fun RunningTimer(t: TimerState) {
     val now = rememberNow(t.running, 200)
     val left = t.remaining(now)
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (t.label.isNotBlank()) Text(t.label, style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(t.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FloatingButton(ClockTool.TIMER)
+        }
         ProgressRing(1f - left.toFloat() / t.durationMs.coerceAtLeast(1)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 // Round up, so a fresh 5-minute timer reads 5:00 and it hits 0:00 as it rings.
@@ -299,6 +307,9 @@ fun StopwatchPanel() {
     val now = rememberNow(sw.running, 33)
     val askNotifications = rememberNotificationAsk()
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (!sw.idle) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { FloatingButton(ClockTool.STOPWATCH) }
+        }
         val elapsed = sw.elapsed(now)
         // Sweeps once a minute, like a watch's second hand.
         ProgressRing((elapsed % 60_000) / 60_000f) {
@@ -341,7 +352,7 @@ private fun Laps(sw: StopwatchState, now: Long) {
 }
 
 @Composable
-private fun LapRow(n: Int, split: Long, total: Long, color: androidx.compose.ui.graphics.Color?) {
+private fun LapRow(n: Int, split: Long, total: Long, color: Color?) {
     Row(Modifier.fillMaxWidth().padding(vertical = 10.dp, horizontal = 4.dp)) {
         val c = color ?: MaterialTheme.colorScheme.onSurface
         Text(stringResource(R.string.clock_lap_n, n), Modifier.weight(1f), color = c)
@@ -353,58 +364,120 @@ private fun LapRow(n: Int, split: Long, total: Long, color: androidx.compose.ui.
 
 // ---------------------------------------------------------------- Alarms
 
+/**
+ * The alarm list. Tap an alarm to edit it; long-press to start selecting, then delete several
+ * at once (or select all).
+ */
 @Composable
-fun AlarmsPanel() {
+fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) {
     val c = appContainer()
     val state by c.clock.state.collectAsState()
     val now = rememberNow(true, 30_000)
-    var editing by remember { mutableStateOf<Alarm?>(null) }
     val askNotifications = rememberNotificationAsk()
+    var picked by remember { mutableStateOf(initialSelection) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    // Ignore ids that no longer exist (e.g. deleted from a notification meanwhile).
+    val ids = state.alarms.map { it.id }.toSet()
+    val selected = picked intersect ids
+    val selecting = selected.isNotEmpty()
 
-    PermissionHints(fullScreen = state.alarms.any { it.enabled })
-    val next = remember(state, now) { c.clock.nextAlarm(state) }
-    Text(
-        if (next == null) stringResource(R.string.clock_no_alarms_on)
-        else stringResource(R.string.clock_next_alarm_in, untilText(next.second - now)),
-        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    SectionHeader(stringResource(R.string.clock_alarms)) {
-        TextButton(onClick = {
-            val t = java.time.LocalTime.now().plusHours(1)
-            editing = c.clock.newAlarm(t.hour, 0)
-        }) {
-            Icon(Icons.Filled.Add, null)
-            Spacer(Modifier.width(4.dp))
-            Text(stringResource(R.string.clock_add_alarm))
+    BackHandler(enabled = selecting) { picked = emptySet() }
+
+    if (selecting) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { picked = emptySet() }) { Icon(Icons.Filled.Close, stringResource(R.string.clock_cancel)) }
+            Text(pluralStringResource(R.plurals.clock_n_selected, selected.size, selected.size),
+                Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            val all = selected.size == state.alarms.size
+            TextButton(onClick = { picked = if (all) emptySet() else ids }) {
+                Icon(Icons.Filled.SelectAll, null)
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(if (all) R.string.clock_select_none else R.string.clock_select_all))
+            }
+            IconButton(onClick = { confirmDelete = true }) {
+                Icon(Icons.Filled.Delete, stringResource(R.string.clock_delete), tint = MaterialTheme.colorScheme.error)
+            }
+        }
+    } else {
+        PermissionHints(fullScreen = state.alarms.any { it.enabled })
+        val next = remember(state, now) { c.clock.nextAlarm(state) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (next == null) stringResource(R.string.clock_no_alarms_on)
+                else stringResource(R.string.clock_next_alarm_in, untilText(next.second - now)),
+                Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            IconButton(onClick = { nav.navigate("clock_settings") }) {
+                Icon(Icons.Filled.Settings, stringResource(R.string.clock_settings))
+            }
+        }
+        SectionHeader(stringResource(R.string.clock_alarms)) {
+            TextButton(onClick = { nav.navigate("alarm_edit/new") }) {
+                Icon(Icons.Filled.Add, null)
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.clock_add_alarm))
+            }
+        }
+        if (state.alarms.isEmpty()) {
+            Text(stringResource(R.string.clock_alarms_empty), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(stringResource(R.string.clock_long_press_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    if (state.alarms.isEmpty()) {
-        Text(stringResource(R.string.clock_alarms_empty), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
     state.alarms.forEach { a ->
-        AlarmCard(a, now, onClick = { editing = a }, onToggle = { on ->
-            if (on) askNotifications()
-            c.clock.setAlarmEnabled(a.id, on)
-        })
+        AlarmCard(
+            a, now, selecting = selecting, isSelected = a.id in selected,
+            onClick = {
+                if (selecting) picked = if (a.id in selected) selected - a.id else selected + a.id
+                else nav.navigate("alarm_edit/${a.id}")
+            },
+            onLongClick = { picked = selected + a.id },
+            onToggle = { on ->
+                if (on) askNotifications()
+                c.clock.setAlarmEnabled(a.id, on)
+            },
+        )
     }
-    editing?.let { a ->
-        val isNew = state.alarms.none { it.id == a.id }
-        AlarmEditor(
-            a, isNew,
-            onSave = { askNotifications(); c.clock.saveAlarm(it.copy(enabled = true, snoozedUntil = null)); editing = null },
-            onDelete = { c.clock.deleteAlarm(a.id); editing = null },
-            onDismiss = { editing = null },
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(pluralStringResource(R.plurals.clock_delete_n_alarms, selected.size, selected.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    c.clock.deleteAlarms(selected)
+                    picked = emptySet()
+                    confirmDelete = false
+                }) { Text(stringResource(R.string.clock_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.clock_cancel)) } },
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlarmCard(a: Alarm, now: Long, onClick: () -> Unit, onToggle: (Boolean) -> Unit) {
+private fun AlarmCard(
+    a: Alarm, now: Long, selecting: Boolean, isSelected: Boolean,
+    onClick: () -> Unit, onLongClick: () -> Unit, onToggle: (Boolean) -> Unit,
+) {
     val snoozed = a.snoozedUntil?.takeIf { it > now }
     val on = a.enabled || snoozed != null
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp)) {
+    Card(
+        Modifier.fillMaxWidth().combinedClickable(
+            onClick = onClick, onLongClick = onLongClick,
+            onLongClickLabel = stringResource(R.string.clock_select),
+            role = if (selecting) Role.Checkbox else Role.Button,
+        ),
+        shape = RoundedCornerShape(20.dp),
+        colors = if (isSelected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else CardDefaults.cardColors(),
+    ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selecting) {
+                Checkbox(isSelected, onCheckedChange = null)
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     formatAlarmTime(a.hour, a.minute), style = NumberStyle.copy(fontSize = 40.sp),
@@ -413,118 +486,26 @@ private fun AlarmCard(a: Alarm, now: Long, onClick: () -> Unit, onToggle: (Boole
                 val parts = listOfNotNull(a.label.takeIf { it.isNotBlank() }, daysText(a.days))
                 Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (snoozed != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Snooze, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.clock_snoozed_until, formatTime(snoozed)), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
-                } else if (a.enabled) {
-                    AlarmSchedule.nextTrigger(a, now)?.let {
+                when {
+                    snoozed != null -> StatusLine(Icons.Filled.Snooze, stringResource(R.string.clock_snoozed_until, formatTime(snoozed)))
+                    a.enabled && a.skipAt != null && a.skipAt > now ->
+                        StatusLine(Icons.Filled.SkipNext, stringResource(R.string.clock_skipping, formatDayTime(a.skipAt)))
+                    a.enabled -> AlarmSchedule.nextTrigger(a, now)?.let {
                         Text(stringResource(R.string.clock_rings_in, untilText(it - now)), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
-            Switch(on, onToggle)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AlarmEditor(a: Alarm, isNew: Boolean, onSave: (Alarm) -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val picker = rememberTimePickerState(a.hour, a.minute, DateFormat.is24HourFormat(context))
-    var days by remember { mutableStateOf(a.days) }
-    var label by remember { mutableStateOf(a.label) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (isNew) R.string.clock_new_alarm else R.string.clock_edit_alarm)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                TimePicker(picker)
-                Text(stringResource(R.string.clock_repeat), style = MaterialTheme.typography.titleSmall, modifier = Modifier.fillMaxWidth())
-                DayPicker(days) { days = it }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        R.string.clock_once to emptySet(),
-                        R.string.clock_weekdays to AlarmSchedule.WEEKDAYS,
-                        R.string.clock_every_day to AlarmSchedule.EVERY_DAY,
-                    ).forEach { (name, set) ->
-                        FilterChip(selected = days == set, onClick = { days = set }, label = { Text(stringResource(name), maxLines = 1) })
-                    }
-                }
-                OutlinedTextField(label, { label = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(stringResource(R.string.clock_label_optional)) })
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(a.copy(hour = picker.hour, minute = picker.minute, days = days, label = label.trim())) }) {
-                Text(stringResource(R.string.clock_save))
-            }
-        },
-        dismissButton = {
-            Row {
-                if (!isNew) TextButton(onClick = onDelete) { Text(stringResource(R.string.clock_delete), color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.clock_cancel)) }
-            }
-        },
-    )
-}
-
-/** One toggle per weekday, Monday first. */
-@Composable
-private fun DayPicker(days: Set<Int>, onChange: (Set<Int>) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        DayOfWeek.entries.forEach { d ->
-            val selected = d.value in days
-            val bg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-            val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-            Box(
-                Modifier.size(34.dp).clip(CircleShape).background(bg)
-                    .clickable { onChange(if (selected) days - d.value else days + d.value) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(d.getDisplayName(TextStyle.NARROW, Locale.getDefault()), color = fg, style = MaterialTheme.typography.labelLarge)
-            }
+            if (!selecting) Switch(on, onToggle)
         }
     }
 }
 
 @Composable
-private fun daysText(days: Set<Int>): String = when (days) {
-    emptySet<Int>() -> stringResource(R.string.clock_once)
-    AlarmSchedule.EVERY_DAY -> stringResource(R.string.clock_every_day)
-    AlarmSchedule.WEEKDAYS -> stringResource(R.string.clock_weekdays)
-    AlarmSchedule.WEEKEND -> stringResource(R.string.clock_weekends)
-    else -> days.sorted().joinToString(", ") { DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, Locale.getDefault()) }
-}
-
-@Composable
-private fun untilText(ms: Long): String {
-    val totalMin = ((ms + 59_999) / 60_000).coerceAtLeast(1)
-    val d = totalMin / (24 * 60)
-    val h = totalMin / 60 % 24
-    val m = totalMin % 60
-    return when {
-        d > 0 -> stringResource(R.string.clock_d_h, d, h)
-        h > 0 -> stringResource(R.string.clock_h_min, h, m)
-        else -> stringResource(R.string.clock_min, m)
+private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
     }
-}
-
-@Composable
-private fun formatAlarmTime(hour: Int, minute: Int): String {
-    val context = LocalContext.current
-    val millis = LocalDate.now().atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    return remember(hour, minute) { DateFormat.getTimeFormat(context).format(Date(millis)) }
-}
-
-@Composable
-private fun formatTime(millis: Long): String {
-    val context = LocalContext.current
-    return remember(millis) { DateFormat.getTimeFormat(context).format(Date(millis)) }
 }

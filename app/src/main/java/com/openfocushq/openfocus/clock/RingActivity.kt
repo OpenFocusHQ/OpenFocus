@@ -21,7 +21,23 @@ import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.AlarmOff
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import android.view.KeyEvent
+import kotlin.math.roundToInt
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,6 +95,25 @@ class RingActivity : ComponentActivity() {
         startService(RingService.actionIntent(this, action))
         finish()
     }
+
+    /** Volume keys snooze or stop the alarm if the user chose that in clock settings. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(keyCode, event)
+        val c = (application as OpenFocusApp).container.clock
+        val r = c.ringing.value ?: return super.onKeyDown(keyCode, event)
+        when (c.value.settings.volumeButtons) {
+            VolumeButtonAction.VOLUME -> return super.onKeyDown(keyCode, event)
+            VolumeButtonAction.DISMISS -> send(RingService.ACTION_DISMISS)
+            VolumeButtonAction.SNOOZE -> send(
+                when {
+                    r.kind == RingKind.TIMER -> RingService.ACTION_DISMISS
+                    r.canSnooze -> RingService.ACTION_SNOOZE
+                    else -> RingService.ACTION_DISMISS
+                },
+            )
+        }
+        return true
+    }
 }
 
 @Composable
@@ -88,38 +123,65 @@ fun RingContent(r: Ringing, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
     val timeFormat = remember { DateFormat.getTimeFormat(context) }
     val timer = r.kind == RingKind.TIMER
+    val onColor = MaterialTheme.colorScheme.onPrimaryContainer
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
-            Icon(
-                if (timer) Icons.Filled.HourglassBottom else Icons.Filled.Alarm, null,
-                Modifier.padding(bottom = 16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            Text(
-                timeFormat.format(Date(now)), fontSize = 64.sp, fontWeight = FontWeight.Light,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
+            Spacer(Modifier.weight(1f))
+            Icon(if (timer) Icons.Filled.HourglassBottom else Icons.Filled.Alarm, null, Modifier.padding(bottom = 16.dp), tint = onColor)
+            Text(timeFormat.format(Date(now)), fontSize = 64.sp, fontWeight = FontWeight.Light, color = onColor)
             Spacer(Modifier.height(8.dp))
             Text(
                 r.label.ifBlank { stringResource(if (timer) R.string.clock_times_up else R.string.clock_alarm) },
-                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, color = onColor,
             )
             if (timer && r.label.isNotBlank()) {
-                Text(stringResource(R.string.clock_times_up), style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(stringResource(R.string.clock_times_up), style = MaterialTheme.typography.bodyLarge, color = onColor)
             }
-            Spacer(Modifier.height(48.dp))
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(stringResource(if (timer) R.string.clock_stop else R.string.clock_dismiss), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.weight(1f))
+            if (r.canSnooze) {
+                Button(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Text(
+                        if (timer) stringResource(R.string.clock_plus_one_minute) else stringResource(R.string.clock_snooze_n, r.snoozeMinutes),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text(stringResource(if (timer) R.string.clock_plus_one_minute else R.string.clock_snooze_10), style = MaterialTheme.typography.titleMedium)
-            }
+            Spacer(Modifier.height(32.dp))
+            SwipeUpToStop(stringResource(if (timer) R.string.clock_swipe_up_to_stop_timer else R.string.clock_swipe_up_to_stop), onDismiss)
         }
+    }
+}
+
+/** A handle you drag upwards to stop the ring. TalkBack users get it as a single action. */
+@Composable
+private fun SwipeUpToStop(text: String, onDismiss: () -> Unit) {
+    val density = LocalDensity.current
+    val threshold = with(density) { 120.dp.toPx() }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val onColor = MaterialTheme.colorScheme.onPrimaryContainer
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .offset { IntOffset(0, offset.roundToInt()) }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { d -> offset = (offset + d).coerceIn(-threshold * 1.5f, 0f) },
+                onDragStopped = { if (offset <= -threshold) onDismiss() else offset = 0f },
+            )
+            .semantics(mergeDescendants = true) { onClick(text) { onDismiss(); true } },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(Icons.Filled.KeyboardDoubleArrowUp, null, tint = onColor, modifier = Modifier.size(40.dp))
+        Box(
+            Modifier.size(72.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.AlarmOff, null, tint = MaterialTheme.colorScheme.onPrimary)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = onColor.copy(alpha = 1f - (-offset / threshold).coerceIn(0f, 0.7f)))
     }
 }

@@ -27,7 +27,6 @@
     <string name="clock_alarm_ringing">Alarm is ringing.</string>
     <string name="clock_stop">Stop</string>
     <string name="clock_dismiss">Dismiss</string>
-    <string name="clock_snooze_10">Snooze 10 min</string>
     <string name="clock_snoozed_until">Snoozed until %1$s</string>
     <string name="clock_add_alarm">Add alarm</string>
     <string name="clock_new_alarm">New alarm</string>
@@ -52,4 +51,69 @@
     <string name="clock_channel_running">Timer and stopwatch</string>
     <string name="clock_channel_ringing">Alarms and finished timers</string>
     <string name="clock_channel_fallback">Alarms (backup sound)</string>
+    <string name="clock_snooze_n">Snooze %1$d min</string>
+    <string name="clock_swipe_up_to_stop">Swipe up to stop the alarm</string>
+    <string name="clock_swipe_up_to_stop_timer">Swipe up to stop the timer</string>
+    <string name="clock_upcoming_alarm">Upcoming alarm</string>
+    <string name="clock_skip_this_one">Skip this one</string>
+    <string name="clock_floating_window">Floating window</string>
+    <string name="clock_floating_permission">To keep the timer or stopwatch on screen while you use other apps, allow OpenFocus to display over other apps.</string>
+    <string name="clock_close_floating">Close floating window</string>
+    <string name="clock_common_timers">Common timers</string>
+    <string name="clock_common_timers_hint">Tap to start. Touch and hold to edit or delete.</string>
+    <string name="clock_new_common_timer">New common timer</string>
+    <string name="clock_edit_common_timer">Edit common timer</string>
+    <string name="clock_name">Name</string>
+    <string name="clock_edit">Edit</string>
+    <string name="clock_select">Select</string>
+    <string name="clock_select_all">All</string>
+    <string name="clock_select_none">None</string>
+    <string name="clock_long_press_hint">Touch and hold an alarm to select several and delete them together.</string>
+    <string name="clock_settings">Clock settings</string>
+    <string name="clock_back">Back</string>
+    <string name="clock_skipping">Skipping %1$s</string>
+    <string name="clock_alarm_set_in">Alarm set for %1$s from now</string>
+    <string name="clock_ringtone">Ringtone</string>
+    <string name="clock_vibrate">Vibrate</string>
+    <string name="clock_snooze_interval">Snooze interval</string>
+    <string name="clock_snooze_times">Snooze times</string>
+    <string name="clock_off">Off</string>
+    <string name="clock_delete_after_ringing">Delete after ringing</string>
+    <string name="clock_delete_after_ringing_hint">Remove this one-time alarm once you dismiss it.</string>
+    <string name="clock_skip_next">Skip next alarm</string>
+    <string name="clock_skip_next_hint">%1$s won\'t ring; later ones will.</string>
+    <string name="clock_delete_alarm">Delete alarm</string>
+    <string name="clock_am_pm">AM or PM</string>
+    <string name="clock_sound_default">Default alarm sound</string>
+    <string name="clock_sound_silent">Silent</string>
+    <string name="clock_sound_custom">Custom sound</string>
+    <string name="clock_sound_phone">Phone sounds…</string>
+    <string name="clock_sound_file">Audio file…</string>
+    <string name="clock_ring_duration">Ring duration</string>
+    <string name="clock_volume_buttons">Volume buttons while ringing</string>
+    <string name="clock_volume_buttons_volume">Change volume</string>
+    <string name="clock_volume_buttons_snooze">Snooze</string>
+    <string name="clock_volume_buttons_stop">Stop the alarm</string>
+    <string name="clock_gradual_volume">Gradually increase volume</string>
+    <string name="clock_gradual_volume_hint">Start quietly and reach full volume after 30 seconds.</string>
+    <string name="clock_upcoming_notice">Upcoming alarm notification</string>
+    <string name="clock_upcoming_notice_hint">An hour before an alarm, with a button to skip it.</string>
+    <string name="clock_default_alarm_sound">Sound for new alarms</string>
+    <string name="clock_timer_sound">Timer sound</string>
+    <string name="clock_display_over_apps">Display over other apps</string>
+    <string name="clock_allowed">Allowed</string>
+    <string name="clock_not_allowed">Not allowed. Tap to allow.</string>
+
+    <plurals name="clock_n_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="clock_delete_n_alarms">
+        <item quantity="one">Delete %1$d alarm?</item>
+        <item quantity="other">Delete %1$d alarms?</item>
+    </plurals>
+    <plurals name="clock_n_times">
+        <item quantity="one">%1$d time</item>
+        <item quantity="other">%1$d times</item>
+    </plurals>
 </resources>

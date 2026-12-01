@@ -11,6 +11,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.rememberNavController
+import com.openfocushq.openfocus.ui.focus.AlarmsPanel
 import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
@@ -132,16 +140,33 @@ open class ScreenshotTest {
         clock.store.update {
             it.copy(stopwatch = StopwatchState(accumulatedMs = 754_320, laps = listOf(118_400, 241_050, 372_900, 498_200, 631_700)))
         }
+        gymId = newId()
         listOf(
-            Alarm(newId(), 6, 45, AlarmSchedule.WEEKDAYS, "Gym"),
+            Alarm(gymId, 6, 45, AlarmSchedule.WEEKDAYS, "Gym", ringtoneName = "Morning birds", ringtone = "content://x/1", snoozeMinutes = 5),
             Alarm(newId(), 8, 30, AlarmSchedule.WEEKEND),
+            Alarm(newId(), 13, 0, emptySet(), "Call the dentist", deleteAfterRing = true),
             Alarm(newId(), 22, 30, AlarmSchedule.EVERY_DAY, "Phone down, wind down", enabled = false),
         ).forEach { clock.saveAlarm(it) }
+        clock.skipNext(gymId)
     }
 
+    private var gymId = ""
+
     @Test fun timer() { seed(); seedClock(); shoot("timer", "timer") }
+    @Test fun timerSetup() { seed(); seedClock(); app.container.clock.timerCancel(); shoot("timer_setup", "timer") }
     @Test fun stopwatch() { seed(); seedClock(); shoot("stopwatch", "stopwatch") }
     @Test fun alarms() { seed(); seedClock(); shoot("alarms", "alarms") }
+    @Test fun alarmEditor() { seed(); seedClock(); shoot("alarm_editor", "alarm_edit/$gymId") }
+    @Test fun clockSettings() { seed(); seedClock(); shoot("clock_settings", "clock_settings") }
+    @Test fun alarmsSelecting() {
+        seed(); seedClock()
+        val ids = app.container.clock.value.alarms.map { it.id }
+        shoot("alarms_selecting", null) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AlarmsPanel(rememberNavController(), initialSelection = setOf(ids[1], ids[2]))
+            }
+        }
+    }
     @Test fun alarmRinging() {
         shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "Gym"), onDismiss = {}, onSnooze = {}) }
     }

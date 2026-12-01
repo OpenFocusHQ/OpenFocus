@@ -8,6 +8,7 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -20,15 +21,29 @@ import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.notifications.Notifications
 
 /**
- * Foreground service that rings an alarm or a finished timer: loops the alarm sound, vibrates and
- * shows the full-screen [RingActivity]. Stops on Dismiss/Snooze, or by itself after [AUTO_SILENCE_MS].
+ * Foreground service that rings an alarm or a finished timer: loops the chosen sound at alarm
+ * volume (optionally fading in), vibrates and shows the full-screen [RingActivity]. Stops on
+ * Dismiss/Snooze, or after the ring duration from [ClockSettings], when an alarm snoozes itself if
+ * it still can.
  */
 class RingService : Service() {
     private var player: MediaPlayer? = null
     private var ringtone: Ringtone? = null
     private var vibrator: Vibrator? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val autoSilence = Runnable { finish() }
+    private var rampStartedAt = 0L
+    private val autoSilence = Runnable {
+        val r = clock.ringing.value
+        if (r?.kind == RingKind.ALARM && r.canSnooze) snooze(r) else dismiss()
+    }
+    private val ramp = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            val f = ((System.currentTimeMillis() - rampStartedAt).toFloat() / ClockSettings.RAMP_MS).coerceIn(MIN_VOLUME, 1f)
+            runCatching { p.setVolume(f, f) }
+            if (f < 1f) handler.postDelayed(this, RAMP_STEP_MS)
+        }
+    }
 
     private val clock get() = (application as OpenFocusApp).container.clock
 
@@ -41,71 +56,108 @@ class RingService : Service() {
                     kind = runCatching { RingKind.valueOf(intent.getStringExtra(EXTRA_KIND) ?: "") }.getOrDefault(RingKind.ALARM),
                     alarmId = intent.getStringExtra(EXTRA_ALARM_ID),
                     label = intent.getStringExtra(EXTRA_LABEL).orEmpty(),
+                    ringtone = intent.getStringExtra(EXTRA_RINGTONE),
+                    vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true),
+                    canSnooze = intent.getBooleanExtra(EXTRA_CAN_SNOOZE, true),
+                    snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, Alarm.DEFAULT_SNOOZE_MINUTES),
                 )
                 ServiceCompat.startForeground(
                     this, Notifications.RING_ID, Notifications.ringing(this, r),
                     if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
                 )
+                // A new ring replaces one still going: the old alarm counts as dismissed.
+                clock.ringing.value?.let { if (it != r) clock.onRingDismissed(it) }
                 clock.setRinging(r)
-                startAlert()
+                startAlert(r)
                 handler.removeCallbacks(autoSilence)
-                handler.postDelayed(autoSilence, AUTO_SILENCE_MS)
+                handler.postDelayed(autoSilence, clock.value.settings.ringMinutes * 60_000L)
             }
-            ACTION_SNOOZE -> {
-                clock.ringing.value?.alarmId?.let { clock.snooze(it) }
-                finish()
-            }
+            ACTION_SNOOZE -> clock.ringing.value?.let { snooze(it) } ?: finish()
             ACTION_ADD_MINUTE -> {
                 clock.timerStart(60_000, clock.ringing.value?.label ?: "")
                 finish()
             }
-            else -> finish() // ACTION_DISMISS, or a stale intent after the process restarted
+            else -> dismiss() // ACTION_DISMISS, or a stale intent after the process restarted
         }
         return START_NOT_STICKY
     }
 
-    private fun startAlert() {
+    private fun snooze(r: Ringing) {
+        if (r.kind == RingKind.TIMER) {
+            clock.timerStart(60_000, r.label)
+            finish()
+            return
+        }
+        val snoozed = r.alarmId?.let { clock.snooze(it) } ?: false
+        if (!snoozed) clock.onRingDismissed(r)
+        finish()
+    }
+
+    private fun dismiss() {
+        clock.ringing.value?.let { clock.onRingDismissed(it) }
+        finish()
+    }
+
+    private fun startAlert(r: Ringing) {
         stopAlert()
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+        if (r.ringtone != Alarm.SILENT) playSound(r.ringtone, attrs)
+        if (r.vibrate) {
+            vibrator = if (Build.VERSION.SDK_INT >= 31) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)
+            }
+            runCatching {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 700), 0), attrs)
+            }
+        }
+    }
+
+    private fun playSound(chosen: String?, attrs: AudioAttributes) {
+        val fallback = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        player = uri?.let {
-            runCatching {
+        // A chosen file may have been deleted or lost its permission; fall back to the default sound.
+        val candidates = listOfNotNull(chosen?.let { Uri.parse(it) }, fallback).distinct()
+        for (uri in candidates) {
+            player = runCatching {
                 MediaPlayer().apply {
                     setAudioAttributes(attrs)
-                    setDataSource(this@RingService, it)
+                    setDataSource(this@RingService, uri)
                     isLooping = true
                     prepare()
                     start()
                 }
             }.getOrNull()
+            if (player != null) break
         }
-        if (player == null && uri != null) {
-            ringtone = runCatching {
-                RingtoneManager.getRingtone(this, uri)?.apply {
-                    audioAttributes = attrs
-                    if (Build.VERSION.SDK_INT >= 28) isLooping = true
-                    play()
-                }
-            }.getOrNull()
+        val p = player
+        if (p != null) {
+            if (clock.value.settings.gradualVolume) {
+                rampStartedAt = System.currentTimeMillis()
+                p.setVolume(MIN_VOLUME, MIN_VOLUME)
+                handler.postDelayed(ramp, RAMP_STEP_MS)
+            }
+            return
         }
-        vibrator = if (Build.VERSION.SDK_INT >= 31) {
-            getSystemService(VibratorManager::class.java)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            getSystemService(Vibrator::class.java)
-        }
-        runCatching {
-            @Suppress("DEPRECATION")
-            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 700), 0), attrs)
-        }
+        val uri = candidates.lastOrNull() ?: return
+        ringtone = runCatching {
+            RingtoneManager.getRingtone(this, uri)?.apply {
+                audioAttributes = attrs
+                if (Build.VERSION.SDK_INT >= 28) isLooping = true
+                play()
+            }
+        }.getOrNull()
     }
 
     private fun stopAlert() {
+        handler.removeCallbacks(ramp)
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
         ringtone?.let { runCatching { it.stop() } }
@@ -137,11 +189,18 @@ class RingService : Service() {
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_ALARM_ID = "alarmId"
         private const val EXTRA_LABEL = "label"
-        const val AUTO_SILENCE_MS = 10 * 60_000L
+        private const val EXTRA_RINGTONE = "ringtone"
+        private const val EXTRA_VIBRATE = "vibrate"
+        private const val EXTRA_CAN_SNOOZE = "canSnooze"
+        private const val EXTRA_SNOOZE_MINUTES = "snoozeMinutes"
+        private const val MIN_VOLUME = 0.05f
+        private const val RAMP_STEP_MS = 1_000L
 
         fun ringIntent(context: Context, r: Ringing): Intent =
             Intent(context, RingService::class.java).setAction(ACTION_RING)
                 .putExtra(EXTRA_KIND, r.kind.name).putExtra(EXTRA_ALARM_ID, r.alarmId).putExtra(EXTRA_LABEL, r.label)
+                .putExtra(EXTRA_RINGTONE, r.ringtone).putExtra(EXTRA_VIBRATE, r.vibrate)
+                .putExtra(EXTRA_CAN_SNOOZE, r.canSnooze).putExtra(EXTRA_SNOOZE_MINUTES, r.snoozeMinutes)
 
         fun actionIntent(context: Context, action: String): Intent = Intent(context, RingService::class.java).setAction(action)
     }

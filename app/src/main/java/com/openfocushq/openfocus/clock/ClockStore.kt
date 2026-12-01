@@ -12,7 +12,19 @@ data class ClockState(
     val stopwatch: StopwatchState = StopwatchState(),
     val timer: TimerState = TimerState(),
     val alarms: List<Alarm> = emptyList(),
-)
+    val presets: List<TimerPreset> = DEFAULT_PRESETS,
+    val settings: ClockSettings = ClockSettings(),
+) {
+    companion object {
+        /** Common timers offered until the user changes the list. */
+        val DEFAULT_PRESETS = listOf(
+            TimerPreset("preset_plank", "Plank", 60_000),
+            TimerPreset("preset_teeth", "Brush teeth", 2 * 60_000),
+            TimerPreset("preset_tea", "Tea", 3 * 60_000),
+            TimerPreset("preset_nap", "Power nap", 20 * 60_000),
+        )
+    }
+}
 
 /** SharedPreferences-backed store for [ClockState], kept apart from the app settings. */
 class ClockStore(context: Context) {
@@ -29,6 +41,8 @@ class ClockStore(context: Context) {
             .putString("stopwatch", stopwatchJson(next.stopwatch))
             .putString("timer", timerJson(next.timer))
             .putString("alarms", JSONArray(next.alarms.map { alarmJson(it) }).toString())
+            .putString("presets", JSONArray(next.presets.map { presetJson(it) }).toString())
+            .putString("settings", settingsJson(next.settings))
             .commit()
         _state.value = next
         return next
@@ -38,7 +52,12 @@ class ClockStore(context: Context) {
         stopwatch = prefs.getString("stopwatch", null)?.let { parseStopwatch(it) } ?: StopwatchState(),
         timer = prefs.getString("timer", null)?.let { parseTimer(it) } ?: TimerState(),
         alarms = prefs.getString("alarms", null)?.let { parseAlarms(it) } ?: emptyList(),
+        presets = prefs.getString("presets", null)?.let { parsePresets(it) } ?: ClockState.DEFAULT_PRESETS,
+        settings = prefs.getString("settings", null)?.let { parseSettings(it) } ?: ClockSettings(),
     )
+
+    private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) getLong(key) else null
+    private fun JSONObject.optStringOrNull(key: String): String? = if (has(key) && !isNull(key)) getString(key) else null
 
     private fun stopwatchJson(s: StopwatchState) = JSONObject().apply {
         put("running", s.running); put("startedAt", s.startedAt); put("accumulatedMs", s.accumulatedMs)
@@ -64,8 +83,8 @@ class ClockStore(context: Context) {
         val o = JSONObject(json)
         TimerState(
             durationMs = o.optLong("durationMs", TimerState.DEFAULT_DURATION_MS),
-            endsAt = if (o.has("endsAt")) o.getLong("endsAt") else null,
-            pausedRemainingMs = if (o.has("pausedRemainingMs")) o.getLong("pausedRemainingMs") else null,
+            endsAt = o.optLongOrNull("endsAt"),
+            pausedRemainingMs = o.optLongOrNull("pausedRemainingMs"),
             label = o.optString("label"),
         )
     }.getOrNull()
@@ -74,6 +93,11 @@ class ClockStore(context: Context) {
         put("id", a.id); put("hour", a.hour); put("minute", a.minute); put("days", JSONArray(a.days.sorted()))
         put("label", a.label); put("enabled", a.enabled)
         a.snoozedUntil?.let { put("snoozedUntil", it) }
+        a.ringtone?.let { put("ringtone", it) }
+        put("ringtoneName", a.ringtoneName); put("vibrate", a.vibrate)
+        put("snoozeMinutes", a.snoozeMinutes); put("snoozeTimes", a.snoozeTimes); put("snoozeCount", a.snoozeCount)
+        put("deleteAfterRing", a.deleteAfterRing)
+        a.skipAt?.let { put("skipAt", it) }
     }
 
     private fun parseAlarms(json: String): List<Alarm> = runCatching {
@@ -85,8 +109,49 @@ class ClockStore(context: Context) {
                 id = o.getString("id"), hour = o.getInt("hour"), minute = o.getInt("minute"),
                 days = if (days == null) emptySet() else List(days.length()) { days.getInt(it) }.filter { it in 1..7 }.toSet(),
                 label = o.optString("label"), enabled = o.optBoolean("enabled", true),
-                snoozedUntil = if (o.has("snoozedUntil")) o.getLong("snoozedUntil") else null,
+                snoozedUntil = o.optLongOrNull("snoozedUntil"),
+                ringtone = o.optStringOrNull("ringtone"), ringtoneName = o.optString("ringtoneName"),
+                vibrate = o.optBoolean("vibrate", true),
+                snoozeMinutes = o.optInt("snoozeMinutes", Alarm.DEFAULT_SNOOZE_MINUTES),
+                snoozeTimes = o.optInt("snoozeTimes", Alarm.DEFAULT_SNOOZE_TIMES),
+                snoozeCount = o.optInt("snoozeCount", 0),
+                deleteAfterRing = o.optBoolean("deleteAfterRing", false),
+                skipAt = o.optLongOrNull("skipAt"),
             )
         }
     }.getOrDefault(emptyList())
+
+    private fun presetJson(p: TimerPreset) = JSONObject().apply {
+        put("id", p.id); put("name", p.name); put("durationMs", p.durationMs)
+    }
+
+    private fun parsePresets(json: String): List<TimerPreset>? = runCatching {
+        val arr = JSONArray(json)
+        List(arr.length()) { i ->
+            val o = arr.getJSONObject(i)
+            TimerPreset(o.getString("id"), o.optString("name"), o.getLong("durationMs"))
+        }
+    }.getOrNull()
+
+    private fun settingsJson(s: ClockSettings) = JSONObject().apply {
+        put("ringMinutes", s.ringMinutes); put("volumeButtons", s.volumeButtons.name)
+        put("gradualVolume", s.gradualVolume); put("upcomingNotice", s.upcomingNotice)
+        s.defaultRingtone?.let { put("defaultRingtone", it) }
+        put("defaultRingtoneName", s.defaultRingtoneName)
+        s.timerRingtone?.let { put("timerRingtone", it) }
+        put("timerRingtoneName", s.timerRingtoneName); put("timerVibrate", s.timerVibrate)
+    }.toString()
+
+    private fun parseSettings(json: String): ClockSettings? = runCatching {
+        val o = JSONObject(json)
+        ClockSettings(
+            ringMinutes = o.optInt("ringMinutes", 5),
+            volumeButtons = runCatching { VolumeButtonAction.valueOf(o.optString("volumeButtons")) }.getOrDefault(VolumeButtonAction.VOLUME),
+            gradualVolume = o.optBoolean("gradualVolume", false),
+            upcomingNotice = o.optBoolean("upcomingNotice", true),
+            defaultRingtone = o.optStringOrNull("defaultRingtone"), defaultRingtoneName = o.optString("defaultRingtoneName"),
+            timerRingtone = o.optStringOrNull("timerRingtone"), timerRingtoneName = o.optString("timerRingtoneName"),
+            timerVibrate = o.optBoolean("timerVibrate", true),
+        )
+    }.getOrNull()
 }

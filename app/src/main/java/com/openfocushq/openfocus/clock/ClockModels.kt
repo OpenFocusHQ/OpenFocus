@@ -79,8 +79,9 @@ data class TimerState(
 
 /**
  * An alarm at [hour]:[minute] local time. [days] holds ISO day-of-week numbers (1 = Monday ...
- * 7 = Sunday); empty means "once", and a one-off alarm switches itself off after ringing.
- * [snoozedUntil] is a pending snooze, which rings even if the alarm has since been switched off.
+ * 7 = Sunday); empty means "once", and a one-off alarm switches itself off after ringing (or is
+ * deleted, with [deleteAfterRing]). [snoozedUntil] is a pending snooze, which rings even if the
+ * alarm has since been switched off. [skipAt] is one upcoming occurrence the user chose to skip.
  */
 data class Alarm(
     val id: String,
@@ -90,26 +91,45 @@ data class Alarm(
     val label: String = "",
     val enabled: Boolean = true,
     val snoozedUntil: Long? = null,
+    /** Sound URI; null = the clock's default alarm sound, [SILENT] = no sound. */
+    val ringtone: String? = null,
+    val ringtoneName: String = "",
+    val vibrate: Boolean = true,
+    /** Minutes per snooze; 0 turns snooze off. */
+    val snoozeMinutes: Int = DEFAULT_SNOOZE_MINUTES,
+    /** How many times in a row it may be snoozed. */
+    val snoozeTimes: Int = DEFAULT_SNOOZE_TIMES,
+    /** Snoozes used since it last rang on schedule. */
+    val snoozeCount: Int = 0,
+    val deleteAfterRing: Boolean = false,
+    val skipAt: Long? = null,
 ) {
     val repeats: Boolean get() = days.isNotEmpty()
     val minuteOfDay: Int get() = hour * 60 + minute
+    val canSnooze: Boolean get() = snoozeMinutes > 0 && snoozeCount < snoozeTimes
+
+    companion object {
+        const val SILENT = "silent"
+        const val DEFAULT_SNOOZE_MINUTES = 10
+        const val DEFAULT_SNOOZE_TIMES = 3
+        val SNOOZE_MINUTE_CHOICES = listOf(0, 5, 10, 15, 20, 25, 30)
+        val SNOOZE_TIMES_CHOICES = listOf(1, 2, 3, 5, 10)
+    }
 }
 
 object AlarmSchedule {
-    const val SNOOZE_MS = 10 * 60_000L
-
     /** The next time the alarm's own schedule (ignoring snooze) rings strictly after [now], or null if it's off. */
     fun nextTrigger(alarm: Alarm, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? {
         if (!alarm.enabled) return null
         val nowZ = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
         val time = LocalTime.of(alarm.hour, alarm.minute)
-        // 8 days covers "same weekday next week" when today's slot has already passed.
-        for (i in 0..7) {
+        // 15 days covers "same weekday next week", even when that occurrence is skipped.
+        for (i in 0..14) {
             val date = nowZ.toLocalDate().plusDays(i.toLong())
             if (alarm.repeats && date.dayOfWeek.value !in alarm.days) continue
             // atZone resolves DST gaps by moving forward, so a 02:30 alarm still rings on the spring-forward day.
             val at = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
-            if (at > now) return at
+            if (at > now && at != alarm.skipAt) return at
         }
         return null
     }
@@ -121,16 +141,62 @@ object AlarmSchedule {
         return listOfNotNull(snooze, scheduled).minOrNull()
     }
 
-    /** The state an alarm moves to once it has rung at [now]. */
-    fun afterRing(alarm: Alarm): Alarm =
-        alarm.copy(snoozedUntil = null, enabled = alarm.enabled && alarm.repeats)
+    /**
+     * The state an alarm moves to once it rings at [now]. A ring from a snooze keeps counting
+     * snoozes; a scheduled ring starts afresh.
+     */
+    fun afterRing(alarm: Alarm, now: Long = 0, fromSnooze: Boolean = false): Alarm = alarm.copy(
+        snoozedUntil = null,
+        enabled = alarm.enabled && alarm.repeats,
+        snoozeCount = if (fromSnooze) alarm.snoozeCount else 0,
+        skipAt = alarm.skipAt?.takeIf { it > now },
+    )
 
-    fun snooze(alarm: Alarm, now: Long): Alarm = alarm.copy(snoozedUntil = now + SNOOZE_MS)
+    /** Snoozes for the alarm's interval, or returns it unchanged if it can't be snoozed any more. */
+    fun snooze(alarm: Alarm, now: Long): Alarm =
+        if (!alarm.canSnooze) alarm
+        else alarm.copy(snoozedUntil = now + alarm.snoozeMinutes * 60_000L, snoozeCount = alarm.snoozeCount + 1)
+
+    /** Skips the next scheduled ring of a repeating alarm (a one-off alarm is simply switched off). */
+    fun skipNext(alarm: Alarm, now: Long, zone: ZoneId = ZoneId.systemDefault()): Alarm {
+        if (!alarm.repeats) return alarm.copy(enabled = false, snoozedUntil = null)
+        val next = nextTrigger(alarm.copy(skipAt = null), now, zone) ?: return alarm
+        return alarm.copy(skipAt = next, snoozedUntil = null)
+    }
 
     /** Weekdays and weekend as ISO day numbers, for quick presets. */
     val WEEKDAYS: Set<Int> = (DayOfWeek.MONDAY.value..DayOfWeek.FRIDAY.value).toSet()
     val WEEKEND: Set<Int> = setOf(DayOfWeek.SATURDAY.value, DayOfWeek.SUNDAY.value)
     val EVERY_DAY: Set<Int> = (1..7).toSet()
+}
+
+/** A saved "common timer", e.g. "Tea · 3:00". Tapping it starts the timer. */
+data class TimerPreset(val id: String, val name: String, val durationMs: Long)
+
+/** What the volume buttons do while an alarm rings. */
+enum class VolumeButtonAction { VOLUME, SNOOZE, DISMISS }
+
+/** App-wide clock settings. */
+data class ClockSettings(
+    /** How long an alarm rings before it snoozes (if it can) or stops by itself. */
+    val ringMinutes: Int = 5,
+    val volumeButtons: VolumeButtonAction = VolumeButtonAction.VOLUME,
+    /** Start quietly and get louder over [RAMP_MS]. */
+    val gradualVolume: Boolean = false,
+    /** Show a notification shortly before an alarm, with a button to skip it. */
+    val upcomingNotice: Boolean = true,
+    /** Sound for new alarms; null = the phone's default alarm sound. */
+    val defaultRingtone: String? = null,
+    val defaultRingtoneName: String = "",
+    val timerRingtone: String? = null,
+    val timerRingtoneName: String = "",
+    val timerVibrate: Boolean = true,
+) {
+    companion object {
+        val RING_MINUTE_CHOICES = listOf(1, 5, 10, 15, 20, 30)
+        const val RAMP_MS = 30_000L
+        const val UPCOMING_MS = 60 * 60_000L
+    }
 }
 
 /** "1:02:03" or "2:03"; with [hundredths], "2:03.45". */

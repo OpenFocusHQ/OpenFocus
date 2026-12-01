@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.openfocushq.openfocus.MainActivity
 import com.openfocushq.openfocus.R
+import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.ClockReceiver
 import com.openfocushq.openfocus.clock.RingActivity
 import com.openfocushq.openfocus.clock.RingKind
@@ -184,14 +185,16 @@ object Notifications {
     /** Notification for [com.openfocushq.openfocus.clock.RingService] while it rings. */
     fun ringing(context: Context, r: Ringing): Notification {
         val timer = r.kind == RingKind.TIMER
-        return ringBuilder(context, CH_RING, r, fullScreen = true)
+        val b = ringBuilder(context, CH_RING, r, fullScreen = true)
             .setOngoing(true)
             .addAction(0, context.getString(if (timer) R.string.clock_stop else R.string.clock_dismiss), ringAction(context, RingService.ACTION_DISMISS, 10))
-            .addAction(
-                0, context.getString(if (timer) R.string.clock_plus_one_minute else R.string.clock_snooze_10),
+        if (r.canSnooze) {
+            b.addAction(
+                0, if (timer) context.getString(R.string.clock_plus_one_minute) else context.getString(R.string.clock_snooze_n, r.snoozeMinutes),
                 ringAction(context, if (timer) RingService.ACTION_ADD_MINUTE else RingService.ACTION_SNOOZE, 11),
             )
-            .build()
+        }
+        return b.build()
     }
 
     /** Used only if the ringing service couldn't be started: a one-off loud notification. */
@@ -202,6 +205,34 @@ object Notifications {
             .setAutoCancel(true)
             .build(),
     )
+
+    private fun upcomingId(alarmId: String) = 0x2000_0000 or (alarmId.hashCode() and 0x0FFF_FFFF)
+
+    /** "Upcoming alarm 07:00" shortly before it rings, with a button to skip this one. */
+    fun upcoming(context: Context, alarm: Alarm, at: Long) {
+        val skip = PendingIntent.getBroadcast(
+            context, 0,
+            Intent(context, ClockReceiver::class.java).setAction(ClockReceiver.ACTION_SKIP_NEXT)
+                .setData(android.net.Uri.parse("openfocus://alarm/${alarm.id}")).putExtra(ClockReceiver.EXTRA_ID, alarm.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at))
+        notify(
+            context, upcomingId(alarm.id),
+            NotificationCompat.Builder(context, CH_CLOCK)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(context.getString(R.string.clock_upcoming_alarm))
+                .setContentText(listOf(time, alarm.label).filter { it.isNotBlank() }.joinToString(" · "))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setSilent(true)
+                .setContentIntent(openApp(context, "alarms"))
+                .addAction(0, context.getString(R.string.clock_skip_this_one), skip)
+                .setTimeoutAfter((at - System.currentTimeMillis()).coerceAtLeast(1))
+                .build(),
+        )
+    }
+
+    fun cancelUpcoming(context: Context, alarmId: String) = cancel(context, upcomingId(alarmId))
 
     private fun cancel(context: Context, id: Int) {
         NotificationManagerCompat.from(context).cancel(id)
