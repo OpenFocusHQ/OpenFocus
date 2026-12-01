@@ -28,6 +28,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.ui.components.appContainer
 import com.openfocushq.openfocus.ui.focus.FocusScreen
 import com.openfocushq.openfocus.ui.goals.GoalDetailScreen
@@ -72,7 +73,10 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
     val graphReady = backStack != null
     LaunchedEffect(pendingRoute, graphReady) {
         if (pendingRoute != null && graphReady) {
-            nav.navigateTab(pendingRoute)
+            // Timer, stopwatch and alarms are panels of the Focus tab.
+            val tool = ClockTool.fromRoute(pendingRoute)
+            if (tool != null) container.clock.tool.value = tool
+            nav.navigateTab(if (tool != null) "focus" else pendingRoute)
             onRouteConsumed()
         }
     }

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Timer, stopwatch and alarms (Focus tab). Translate in res/values-<lang>/strings_clock.xml. -->
+<resources>
+    <string name="clock_timer">Timer</string>
+    <string name="clock_stopwatch">Stopwatch</string>
+    <string name="clock_alarms">Alarms</string>
+    <string name="clock_alarm">Alarm</string>
+    <string name="clock_start">Start</string>
+    <string name="clock_pause">Pause</string>
+    <string name="clock_resume">Resume</string>
+    <string name="clock_paused">Paused</string>
+    <string name="clock_paused_at">Paused at %1$s</string>
+    <string name="clock_cancel">Cancel</string>
+    <string name="clock_reset">Reset</string>
+    <string name="clock_lap">Lap</string>
+    <string name="clock_lap_n">Lap %1$d</string>
+    <string name="clock_plus_one_minute">+1 min</string>
+    <string name="clock_hours">hours</string>
+    <string name="clock_minutes">min</string>
+    <string name="clock_seconds">sec</string>
+    <string name="clock_more">More %1$s</string>
+    <string name="clock_less">Fewer %1$s</string>
+    <string name="clock_n_min">%1$d min</string>
+    <string name="clock_label_optional">Label (optional)</string>
+    <string name="clock_times_up">Time\'s up</string>
+    <string name="clock_timer_finished">Your timer has finished.</string>
+    <string name="clock_alarm_ringing">Alarm is ringing.</string>
+    <string name="clock_stop">Stop</string>
+    <string name="clock_dismiss">Dismiss</string>
+    <string name="clock_snooze_10">Snooze 10 min</string>
+    <string name="clock_snoozed_until">Snoozed until %1$s</string>
+    <string name="clock_add_alarm">Add alarm</string>
+    <string name="clock_new_alarm">New alarm</string>
+    <string name="clock_edit_alarm">Edit alarm</string>
+    <string name="clock_repeat">Repeat</string>
+    <string name="clock_once">Once</string>
+    <string name="clock_weekdays">Weekdays</string>
+    <string name="clock_weekends">Weekends</string>
+    <string name="clock_every_day">Every day</string>
+    <string name="clock_save">Save</string>
+    <string name="clock_delete">Delete</string>
+    <string name="clock_alarms_empty">No alarms yet. Add one to wake up, or to remind you when it\'s time to stop.</string>
+    <string name="clock_no_alarms_on">No alarms on</string>
+    <string name="clock_next_alarm_in">Next alarm in %1$s</string>
+    <string name="clock_rings_in">Rings in %1$s</string>
+    <string name="clock_d_h">%1$d d %2$d h</string>
+    <string name="clock_h_min">%1$d h %2$d min</string>
+    <string name="clock_min">%1$d min</string>
+    <string name="clock_allow">Allow</string>
+    <string name="clock_exact_hint">Alarms and timers may ring a few minutes late until you allow exact alarms.</string>
+    <string name="clock_full_screen_hint">Allow full-screen alerts so alarms can show over the lock screen.</string>
+    <string name="clock_channel_running">Timer and stopwatch</string>
+    <string name="clock_channel_ringing">Alarms and finished timers</string>
+    <string name="clock_channel_fallback">Alarms (backup sound)</string>
+</resources>

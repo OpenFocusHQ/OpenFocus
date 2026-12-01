@@ -51,6 +51,18 @@ Dark theme: [`docs/screenshots/dark/`](docs/screenshots/dark)
 - You can link a session to a long-term goal. A weekly chart and session history show how you've been doing.
 - Ending a session early still gives partial credit, so stopping is never worse than not starting.
 
+### ⏰ Timer, stopwatch and alarms
+Three more tabs on the Focus screen:
+
+| Timer | Stopwatch | Alarms | Ringing |
+|---|---|---|---|
+| ![](docs/screenshots/timer.png) | ![](docs/screenshots/stopwatch.png) | ![](docs/screenshots/alarms.png) | ![](docs/screenshots/alarm_ringing.png) |
+
+- **Timer:** a countdown up to 23:59:59, with quick presets and an optional label. You can pause it, add a minute or cancel it from the app or from its notification.
+- **Stopwatch:** laps, with the fastest and slowest lap highlighted. It keeps running while the app is closed.
+- **Alarms:** one-off or repeating on chosen days (weekdays, every day, or any mix), with labels and a 10-minute snooze. A one-off alarm turns itself off after it rings.
+- Alarms and finished timers ring at alarm volume over the lock screen until you dismiss them, and they are set up again after a reboot or a time-zone change. On Android 12+ you may need to allow *exact alarms* (and on Android 14+, *full-screen alerts*); the app shows a banner with a button to the right setting.
+
 ### ✅ Habits
 - **Build** habits can be daily, on specific weekdays, or *N times per week*, with an optional count per day.
 - **Break** habits (e.g. "Doomscrolling") count clean days, and you log slips honestly.

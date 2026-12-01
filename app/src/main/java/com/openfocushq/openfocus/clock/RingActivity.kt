@@ -1,0 +1,125 @@
+package com.openfocushq.openfocus.clock
+
+import android.os.Build
+import android.os.Bundle
+import android.text.format.DateFormat
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.HourglassBottom
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import com.openfocushq.openfocus.OpenFocusApp
+import com.openfocushq.openfocus.R
+import com.openfocushq.openfocus.ui.theme.OpenFocusTheme
+import java.util.Date
+
+/** Full-screen "alarm is ringing" screen, shown over the lock screen. */
+class RingActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        enableEdgeToEdge()
+        val clock = (application as OpenFocusApp).container.clock
+        setContent {
+            OpenFocusTheme {
+                val ringing by clock.ringing.collectAsState()
+                // Dismissed from the notification (or auto-silenced): nothing left to show.
+                LaunchedEffect(ringing) { if (ringing == null) finish() }
+                ringing?.let { r ->
+                    RingContent(
+                        r,
+                        onDismiss = { send(RingService.ACTION_DISMISS) },
+                        onSnooze = { send(if (r.kind == RingKind.TIMER) RingService.ACTION_ADD_MINUTE else RingService.ACTION_SNOOZE) },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun send(action: String) {
+        startService(RingService.actionIntent(this, action))
+        finish()
+    }
+}
+
+@Composable
+fun RingContent(r: Ringing, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+    val context = LocalContext.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
+    val timeFormat = remember { DateFormat.getTimeFormat(context) }
+    val timer = r.kind == RingKind.TIMER
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                if (timer) Icons.Filled.HourglassBottom else Icons.Filled.Alarm, null,
+                Modifier.padding(bottom = 16.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                timeFormat.format(Date(now)), fontSize = 64.sp, fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                r.label.ifBlank { stringResource(if (timer) R.string.clock_times_up else R.string.clock_alarm) },
+                style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            if (timer && r.label.isNotBlank()) {
+                Text(stringResource(R.string.clock_times_up), style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(48.dp))
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text(stringResource(if (timer) R.string.clock_stop else R.string.clock_dismiss), style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text(stringResource(if (timer) R.string.clock_plus_one_minute else R.string.clock_snooze_10), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}

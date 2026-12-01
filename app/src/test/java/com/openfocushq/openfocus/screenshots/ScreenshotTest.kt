@@ -10,7 +10,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.runtime.Composable
 import com.openfocushq.openfocus.OpenFocusApp
+import com.openfocushq.openfocus.clock.Alarm
+import com.openfocushq.openfocus.clock.AlarmSchedule
+import com.openfocushq.openfocus.clock.RingContent
+import com.openfocushq.openfocus.clock.RingKind
+import com.openfocushq.openfocus.clock.Ringing
+import com.openfocushq.openfocus.clock.StopwatchState
 import com.openfocushq.openfocus.core.Days
 import com.openfocushq.openfocus.data.db.BlockMode
 import com.openfocushq.openfocus.data.db.BlockRuleEntity
@@ -74,8 +81,11 @@ open class ScreenshotTest {
         c.blocks.upsertRule(BlockRuleEntity("com.example.feed", "FeedApp", BlockMode.ALWAYS))
     }
 
-    private fun shoot(name: String, route: String?, after: (() -> Unit)? = null) {
-        compose.setContent { OpenFocusTheme { OpenFocusRoot(pendingRoute = route, onRouteConsumed = {}) } }
+    private fun shoot(
+        name: String, route: String?, after: (() -> Unit)? = null,
+        content: @Composable () -> Unit = { OpenFocusRoot(pendingRoute = route, onRouteConsumed = {}) },
+    ) {
+        compose.setContent { OpenFocusTheme { content() } }
         compose.waitForIdle()
         after?.invoke()
         compose.waitForIdle()
@@ -116,6 +126,26 @@ open class ScreenshotTest {
             runBlocking { app.container.game.apply("test", xp = 300, message = "Level up!") }
         }
     }
+    private fun seedClock() {
+        val clock = app.container.clock
+        clock.timerStart(25 * 60_000L, "Tea is steeping")
+        clock.store.update {
+            it.copy(stopwatch = StopwatchState(accumulatedMs = 754_320, laps = listOf(118_400, 241_050, 372_900, 498_200, 631_700)))
+        }
+        listOf(
+            Alarm(newId(), 6, 45, AlarmSchedule.WEEKDAYS, "Gym"),
+            Alarm(newId(), 8, 30, AlarmSchedule.WEEKEND),
+            Alarm(newId(), 22, 30, AlarmSchedule.EVERY_DAY, "Phone down, wind down", enabled = false),
+        ).forEach { clock.saveAlarm(it) }
+    }
+
+    @Test fun timer() { seed(); seedClock(); shoot("timer", "timer") }
+    @Test fun stopwatch() { seed(); seedClock(); shoot("stopwatch", "stopwatch") }
+    @Test fun alarms() { seed(); seedClock(); shoot("alarms", "alarms") }
+    @Test fun alarmRinging() {
+        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "Gym"), onDismiss = {}, onSnooze = {}) }
+    }
+
     @Test fun settings() { seed(); shoot("settings", "settings") }
     @Test fun hero() { seed(); runBlocking { app.container.game.syncAchievements() }; shoot("hero", "hero") }
 }

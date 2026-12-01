@@ -18,6 +18,7 @@ class OpenFocusApp : Application(), Configuration.Provider {
         container = AppContainer(this)
         Notifications.createChannels(this)
         DailyWorker.schedule(this)
+        container.clock.rescheduleAll()
         container.appScope.launch {
             container.game.profile()
             container.habits.rollover()

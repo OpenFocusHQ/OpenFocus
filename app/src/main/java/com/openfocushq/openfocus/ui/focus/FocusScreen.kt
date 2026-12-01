@@ -64,6 +64,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.openfocushq.openfocus.blocking.BlockerAccessibilityService
+import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.core.Days
 import com.openfocushq.openfocus.core.GameRules
 import com.openfocushq.openfocus.data.db.FocusOutcome
@@ -83,9 +84,18 @@ fun FocusScreen(nav: NavController) {
     val active by c.focus.active.collectAsState()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.focus), style = MaterialTheme.typography.headlineMedium)
-        val a = active
-        if (a != null) RunningSession(a) else SessionSetup(nav)
-        FocusStats()
+        val tool by c.clock.tool.collectAsState()
+        ClockTabs(tool) { c.clock.tool.value = it }
+        when (tool) {
+            ClockTool.FOCUS -> {
+                val a = active
+                if (a != null) RunningSession(a) else SessionSetup(nav)
+                FocusStats()
+            }
+            ClockTool.TIMER -> TimerPanel()
+            ClockTool.STOPWATCH -> StopwatchPanel()
+            ClockTool.ALARMS -> AlarmsPanel()
+        }
     }
 }
 
