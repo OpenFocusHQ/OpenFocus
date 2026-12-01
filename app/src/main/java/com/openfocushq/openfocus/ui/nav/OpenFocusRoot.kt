@@ -2,6 +2,7 @@ package com.openfocushq.openfocus.ui.nav
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Landscape
@@ -28,7 +29,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.openfocushq.openfocus.clock.AlarmType
+import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.ui.components.appContainer
+import com.openfocushq.openfocus.ui.clock.AlarmEditorScreen
+import com.openfocushq.openfocus.ui.clock.ClockScreen
+import com.openfocushq.openfocus.ui.clock.ClockSettingsScreen
 import com.openfocushq.openfocus.ui.focus.FocusScreen
 import com.openfocushq.openfocus.ui.goals.GoalDetailScreen
 import com.openfocushq.openfocus.ui.goals.GoalEditorScreen
@@ -51,6 +57,7 @@ private val tabs = listOf(
     Tab("today", "Today", Icons.Filled.Home),
     Tab("habits", "Habits", Icons.Filled.CheckCircle),
     Tab("focus", "Focus", Icons.Filled.Timer),
+    Tab("clock", "Clock", Icons.Filled.Alarm),
     Tab("goals", "Goals", Icons.Filled.Landscape),
     Tab("shield", "Shield", Icons.Filled.Shield),
 )
@@ -72,7 +79,10 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
     val graphReady = backStack != null
     LaunchedEffect(pendingRoute, graphReady) {
         if (pendingRoute != null && graphReady) {
-            nav.navigateTab(pendingRoute)
+            // Alarms, stopwatch, timer and bedtime are panels of the Clock tab.
+            val tool = ClockTool.fromRoute(pendingRoute)
+            if (tool != null) container.clock.tool.value = tool
+            nav.navigateTab(if (tool != null) "clock" else pendingRoute)
             onRouteConsumed()
         }
     }
@@ -99,6 +109,7 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
             composable("today") { TodayScreen(nav) }
             composable("habits") { HabitsScreen(nav) }
             composable("focus") { FocusScreen(nav) }
+            composable("clock") { ClockScreen(nav) }
             composable("goals") { GoalsScreen(nav) }
             composable("shield") { ShieldScreen(nav) }
             composable("hero") { HeroScreen(nav) }
@@ -116,6 +127,17 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
             composable("goal/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
                 GoalDetailScreen(nav, it.arguments!!.getString("id")!!)
             }
+            composable("alarm_edit/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
+                // "new" or "new:WAKE_UP" for a new alarm (of a predefined type), else an alarm id.
+                val raw = it.arguments?.getString("id").orEmpty()
+                if (raw.startsWith("new")) {
+                    val type = raw.substringAfter(':', "").let { t -> AlarmType.entries.firstOrNull { e -> e.name == t } } ?: AlarmType.REGULAR
+                    AlarmEditorScreen(nav, null, type)
+                } else {
+                    AlarmEditorScreen(nav, raw)
+                }
+            }
+            composable("clock_settings") { ClockSettingsScreen(nav) }
             composable("apps/{mode}", listOf(navArgument("mode") { type = NavType.StringType })) {
                 AppPickerScreen(nav, it.arguments!!.getString("mode")!!)
             }

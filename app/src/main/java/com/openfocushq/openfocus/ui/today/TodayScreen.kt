@@ -52,6 +52,7 @@ import com.openfocushq.openfocus.core.Encouragement
 import com.openfocushq.openfocus.data.db.GoalStatus
 import com.openfocushq.openfocus.data.db.HabitFrequency
 import com.openfocushq.openfocus.ui.quests.TodayQuestCard
+import com.openfocushq.openfocus.ui.clock.TodayClockCard
 import com.openfocushq.openfocus.ui.components.EmptyState
 import com.openfocushq.openfocus.ui.pixel.SpriteCatalog
 import com.openfocushq.openfocus.ui.components.HeroCard
@@ -114,6 +115,7 @@ fun TodayScreen(nav: NavController) {
         }
 
         item { FocusCard(focus?.endsAt, focus?.label, onOpen = { nav.navigate("focus") }) }
+        item { TodayClockCard(nav) }
         item { TodayQuestCard(questBoard, settings.gentleMode, profile?.displayName.orEmpty(), onOpen = { nav.navigate("quests") }) }
 
         item {

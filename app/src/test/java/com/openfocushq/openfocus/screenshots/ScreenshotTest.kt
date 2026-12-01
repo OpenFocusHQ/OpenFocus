@@ -10,7 +10,24 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.rememberNavController
+import com.openfocushq.openfocus.ui.clock.AlarmsPanel
 import com.openfocushq.openfocus.OpenFocusApp
+import com.openfocushq.openfocus.clock.Alarm
+import com.openfocushq.openfocus.clock.AlarmSchedule
+import com.openfocushq.openfocus.clock.AlarmType
+import com.openfocushq.openfocus.clock.RingContent
+import com.openfocushq.openfocus.clock.RingKind
+import com.openfocushq.openfocus.clock.Ringing
+import com.openfocushq.openfocus.clock.StopwatchState
+import com.openfocushq.openfocus.clock.StreakState
 import com.openfocushq.openfocus.core.Days
 import com.openfocushq.openfocus.data.db.BlockMode
 import com.openfocushq.openfocus.data.db.BlockRuleEntity
@@ -74,8 +91,11 @@ open class ScreenshotTest {
         c.blocks.upsertRule(BlockRuleEntity("com.example.feed", "FeedApp", BlockMode.ALWAYS))
     }
 
-    private fun shoot(name: String, route: String?, after: (() -> Unit)? = null) {
-        compose.setContent { OpenFocusTheme { OpenFocusRoot(pendingRoute = route, onRouteConsumed = {}) } }
+    private fun shoot(
+        name: String, route: String?, after: (() -> Unit)? = null,
+        content: @Composable () -> Unit = { OpenFocusRoot(pendingRoute = route, onRouteConsumed = {}) },
+    ) {
+        compose.setContent { OpenFocusTheme { content() } }
         compose.waitForIdle()
         after?.invoke()
         compose.waitForIdle()
@@ -116,6 +136,51 @@ open class ScreenshotTest {
             runBlocking { app.container.game.apply("test", xp = 300, message = "Level up!") }
         }
     }
+    private fun seedClock() {
+        val clock = app.container.clock
+        clock.timerStart(25 * 60_000L, "Tea is steeping")
+        clock.store.update {
+            it.copy(stopwatch = StopwatchState(accumulatedMs = 754_320, laps = listOf(118_400, 241_050, 372_900, 498_200, 631_700)))
+        }
+        gymId = newId()
+        listOf(
+            Alarm(gymId, 6, 45, AlarmSchedule.WEEKDAYS, "", ringtoneName = "Morning birds", ringtone = "content://x/1", snoozeMinutes = 5, type = AlarmType.WAKE_UP),
+            Alarm(newId(), 9, 0, AlarmSchedule.EVERY_DAY, "Vitamin D", type = AlarmType.MEDICINE),
+            Alarm(newId(), 8, 30, AlarmSchedule.WEEKEND),
+            Alarm(newId(), 13, 0, emptySet(), "Call the dentist", deleteAfterRing = true),
+            Alarm(newId(), 22, 30, AlarmSchedule.EVERY_DAY, "Phone down, wind down", enabled = false),
+        ).forEach { clock.saveAlarm(it) }
+        clock.skipNext(gymId)
+        clock.updateStreak(AlarmType.WAKE_UP) { StreakState(current = 6, best = 12) }
+        clock.updateStreak(AlarmType.MEDICINE) { StreakState(current = 21, best = 21) }
+    }
+
+    private var gymId = ""
+
+    @Test fun timer() { seed(); seedClock(); shoot("timer", "timer") }
+    @Test fun timerSetup() { seed(); seedClock(); app.container.clock.timerCancel(); shoot("timer_setup", "timer") }
+    @Test fun stopwatch() { seed(); seedClock(); shoot("stopwatch", "stopwatch") }
+    @Test fun alarms() { seed(); seedClock(); shoot("alarms", "alarms") }
+    @Test fun bedtime() {
+        seed(); seedClock()
+        app.container.clock.updateBedtime { it.copy(enabled = true, bedHour = 22, bedMinute = 30, wakeHour = 6, wakeMinute = 45, days = setOf(1, 2, 3, 4, 7), blockApps = true) }
+        shoot("bedtime", "bedtime")
+    }
+    @Test fun alarmEditor() { seed(); seedClock(); shoot("alarm_editor", "alarm_edit/$gymId") }
+    @Test fun clockSettings() { seed(); seedClock(); shoot("clock_settings", "clock_settings") }
+    @Test fun alarmsSelecting() {
+        seed(); seedClock()
+        val ids = app.container.clock.value.alarms.map { it.id }
+        shoot("alarms_selecting", null) {
+            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AlarmsPanel(rememberNavController(), initialSelection = setOf(ids[1], ids[2]))
+            }
+        }
+    }
+    @Test fun alarmRinging() {
+        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "", snoozeCost = 5, type = AlarmType.WAKE_UP), 135L, streak = 6, onDismiss = {}, onSnooze = {}) }
+    }
+
     @Test fun settings() { seed(); shoot("settings", "settings") }
     @Test fun hero() { seed(); runBlocking { app.container.game.syncAchievements() }; shoot("hero", "hero") }
 }
