@@ -22,10 +22,12 @@ import com.openfocushq.openfocus.ui.clock.AlarmsPanel
 import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
+import com.openfocushq.openfocus.clock.AlarmType
 import com.openfocushq.openfocus.clock.RingContent
 import com.openfocushq.openfocus.clock.RingKind
 import com.openfocushq.openfocus.clock.Ringing
 import com.openfocushq.openfocus.clock.StopwatchState
+import com.openfocushq.openfocus.clock.StreakState
 import com.openfocushq.openfocus.core.Days
 import com.openfocushq.openfocus.data.db.BlockMode
 import com.openfocushq.openfocus.data.db.BlockRuleEntity
@@ -142,12 +144,15 @@ open class ScreenshotTest {
         }
         gymId = newId()
         listOf(
-            Alarm(gymId, 6, 45, AlarmSchedule.WEEKDAYS, "Gym", ringtoneName = "Morning birds", ringtone = "content://x/1", snoozeMinutes = 5),
+            Alarm(gymId, 6, 45, AlarmSchedule.WEEKDAYS, "", ringtoneName = "Morning birds", ringtone = "content://x/1", snoozeMinutes = 5, type = AlarmType.WAKE_UP),
+            Alarm(newId(), 9, 0, AlarmSchedule.EVERY_DAY, "Vitamin D", type = AlarmType.MEDICINE),
             Alarm(newId(), 8, 30, AlarmSchedule.WEEKEND),
             Alarm(newId(), 13, 0, emptySet(), "Call the dentist", deleteAfterRing = true),
             Alarm(newId(), 22, 30, AlarmSchedule.EVERY_DAY, "Phone down, wind down", enabled = false),
         ).forEach { clock.saveAlarm(it) }
         clock.skipNext(gymId)
+        clock.updateStreak(AlarmType.WAKE_UP) { StreakState(current = 6, best = 12) }
+        clock.updateStreak(AlarmType.MEDICINE) { StreakState(current = 21, best = 21) }
     }
 
     private var gymId = ""
@@ -173,7 +178,7 @@ open class ScreenshotTest {
         }
     }
     @Test fun alarmRinging() {
-        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "Gym", snoozeCost = 5), 135L, onDismiss = {}, onSnooze = {}) }
+        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "", snoozeCost = 5, type = AlarmType.WAKE_UP), 135L, streak = 6, onDismiss = {}, onSnooze = {}) }
     }
 
     @Test fun settings() { seed(); shoot("settings", "settings") }

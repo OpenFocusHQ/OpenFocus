@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.R
+import com.openfocushq.openfocus.ui.clock.AlarmTypeUi
 import com.openfocushq.openfocus.ui.theme.OpenFocusTheme
 import java.util.Date
 
@@ -85,7 +86,7 @@ class RingActivity : ComponentActivity() {
                 LaunchedEffect(ringing) { if (ringing == null) finish() }
                 ringing?.let { r ->
                     RingContent(
-                        r, coins,
+                        r, coins, clock.streak(r.type).current,
                         onDismiss = { send(RingService.ACTION_DISMISS) },
                         onSnooze = { send(if (r.kind == RingKind.TIMER) RingService.ACTION_ADD_MINUTE else RingService.ACTION_SNOOZE) },
                     )
@@ -126,7 +127,7 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-fun RingContent(r: Ringing, coins: Long?, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+fun RingContent(r: Ringing, coins: Long?, streak: Int = 0, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
@@ -139,11 +140,19 @@ fun RingContent(r: Ringing, coins: Long?, onDismiss: () -> Unit, onSnooze: () ->
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
-            Icon(if (timer) Icons.Filled.HourglassBottom else Icons.Filled.Alarm, null, Modifier.padding(bottom = 16.dp), tint = onColor)
+            Icon(if (timer) Icons.Filled.HourglassBottom else AlarmTypeUi.icon(r.type), null, Modifier.padding(bottom = 16.dp), tint = onColor)
             Text(timeFormat.format(Date(now)), fontSize = 64.sp, fontWeight = FontWeight.Light, color = onColor)
             Spacer(Modifier.height(8.dp))
             Text(
-                r.label.ifBlank { stringResource(if (timer) R.string.clock_times_up else R.string.clock_alarm) },
+                r.label.ifBlank {
+                    stringResource(
+                        when {
+                            timer -> R.string.clock_times_up
+                            r.type != AlarmType.REGULAR -> AlarmTypeUi.name(r.type)
+                            else -> R.string.clock_alarm
+                        },
+                    )
+                },
                 style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, color = onColor,
             )
             if (timer && r.label.isNotBlank()) {
@@ -172,7 +181,26 @@ fun RingContent(r: Ringing, coins: Long?, onDismiss: () -> Unit, onSnooze: () ->
                 }
             }
             Spacer(Modifier.height(32.dp))
-            SwipeUpToStop(stringResource(if (timer) R.string.clock_swipe_up_to_stop_timer else R.string.clock_swipe_up_to_stop), onDismiss)
+            if (!timer && r.type.tracked) {
+                // Remind what's at stake before they decide.
+                Text(
+                    if (streak > 0) stringResource(R.string.clock_ring_streak, streak) else stringResource(R.string.clock_ring_streak_start),
+                    style = MaterialTheme.typography.titleMedium, color = onColor, textAlign = TextAlign.Center,
+                )
+                if (r.type.snoozeBreaksStreak && r.canSnooze) {
+                    Text(stringResource(R.string.clock_ring_snooze_breaks), style = MaterialTheme.typography.bodySmall,
+                        color = onColor, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            SwipeUpToStop(
+                when {
+                    timer -> stringResource(R.string.clock_swipe_up_to_stop_timer)
+                    r.type != AlarmType.REGULAR -> stringResource(R.string.clock_swipe_up_to, stringResource(AlarmTypeUi.doneLabel(r.type)))
+                    else -> stringResource(R.string.clock_swipe_up_to_stop)
+                },
+                onDismiss,
+            )
         }
     }
 }

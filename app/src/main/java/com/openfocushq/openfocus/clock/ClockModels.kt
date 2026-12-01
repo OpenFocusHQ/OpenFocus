@@ -1,5 +1,6 @@
 package com.openfocushq.openfocus.clock
 
+import com.openfocushq.openfocus.core.GameRules
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalTime
@@ -105,6 +106,13 @@ data class Alarm(
     val snoozeCount: Int = 0,
     val deleteAfterRing: Boolean = false,
     val skipAt: Long? = null,
+    /** What the alarm is for; the predefined types keep a streak. */
+    val type: AlarmType = AlarmType.REGULAR,
+    /**
+     * When the alarm was last set (created, edited or switched on). A ring less than
+     * [Streaks.MIN_ARMED_MS] later doesn't count for streaks, so a test alarm can't farm them.
+     */
+    val armedAt: Long = 0,
 ) {
     val repeats: Boolean get() = days.isNotEmpty()
     val minuteOfDay: Int get() = hour * 60 + minute
@@ -212,12 +220,14 @@ object BedtimeSchedule {
     fun wakeDays(b: Bedtime): Set<Int> = if (overnight(b)) b.days.map { it % 7 + 1 }.toSet() else b.days
 
     /** The wake-up alarm, keeping the user's sound/vibration/snooze choices from [current]. */
-    fun wakeAlarm(b: Bedtime, current: Alarm?): Alarm {
+    fun wakeAlarm(b: Bedtime, current: Alarm?, now: Long = 0): Alarm {
         val base = current ?: Alarm(Bedtime.ALARM_ID, b.wakeHour, b.wakeMinute)
         val sameTime = base.hour == b.wakeHour && base.minute == b.wakeMinute && base.days == wakeDays(b)
+        val enabled = b.enabled && b.wakeAlarm && b.days.isNotEmpty()
         return base.copy(
             hour = b.wakeHour, minute = b.wakeMinute, days = wakeDays(b),
-            enabled = b.enabled && b.wakeAlarm && b.days.isNotEmpty(),
+            enabled = enabled, type = AlarmType.WAKE_UP,
+            armedAt = if (current != null && sameTime && base.enabled == enabled) base.armedAt else now,
             deleteAfterRing = false,
             // A changed schedule cancels any skipped or snoozed ring.
             skipAt = base.skipAt.takeIf { sameTime }, snoozedUntil = base.snoozedUntil.takeIf { sameTime && b.enabled && b.wakeAlarm },
@@ -253,6 +263,76 @@ object BedtimeSchedule {
 
     /** Days as the Shield's bit mask (bit 0 = Monday). */
     fun daysMask(days: Set<Int>): Int = days.fold(0) { m, d -> m or (1 shl (d - 1)) }
+}
+
+/**
+ * Predefined alarm types. Each tracked type keeps its own streak: getting through the alarm
+ * extends it (and earns [xp]/[coins], once a day), while ignoring it breaks it. For types where
+ * [snoozeBreaksStreak], snoozing breaks it too: "five more minutes" isn't getting up on time.
+ * [hour]/[minute]/[days] are the defaults a new alarm of this type starts with.
+ */
+enum class AlarmType(
+    val tracked: Boolean,
+    val snoozeBreaksStreak: Boolean,
+    val xp: Int,
+    val coins: Int,
+    val hour: Int,
+    val minute: Int,
+    val days: Set<Int>,
+) {
+    REGULAR(false, false, 0, 0, 7, 0, emptySet()),
+    WAKE_UP(true, true, GameRules.WAKE_XP, GameRules.WAKE_COINS, 7, 0, AlarmSchedule.WEEKDAYS),
+    SLEEP(true, true, GameRules.BEDTIME_XP, GameRules.BEDTIME_COINS, 22, 30, AlarmSchedule.EVERY_DAY),
+    WORKOUT(true, false, 8, 2, 18, 0, setOf(1, 3, 5)),
+    MEDICINE(true, false, 5, 1, 9, 0, AlarmSchedule.EVERY_DAY),
+    ;
+
+    companion object {
+        val TRACKED get() = entries.filter { it.tracked }
+    }
+}
+
+/** A streak for one alarm type: consecutive successes with no miss in between. */
+data class StreakState(
+    val current: Int = 0,
+    val best: Int = 0,
+    /** Epoch day (see [Streaks.dayFor]) of the last success / miss. */
+    val lastSuccessDay: Long = Long.MIN_VALUE,
+    val lastMissDay: Long = Long.MIN_VALUE,
+) {
+    fun doneOn(day: Long) = lastSuccessDay == day
+}
+
+object Streaks {
+    const val MIN_ARMED_MS = 60 * 60_000L
+    /** Streak lengths that earn a bonus. */
+    val MILESTONES = listOf(3, 7, 14, 30, 60, 100, 200, 365)
+
+    /**
+     * The day a ring counts for. Going to sleep after midnight still counts for the evening before
+     * (the day rolls over at 06:00); everything else uses the calendar day.
+     */
+    fun dayFor(type: AlarmType, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long {
+        val shifted = if (type == AlarmType.SLEEP) now - 6 * 60 * 60_000L else now
+        return Instant.ofEpochMilli(shifted).atZone(zone).toLocalDate().toEpochDay()
+    }
+
+    /** A success on [day]: counts once a day. Returns the new state and whether it was new. */
+    fun success(s: StreakState, day: Long): Pair<StreakState, Boolean> {
+        if (s.doneOn(day)) return s to false
+        val current = s.current + 1
+        return s.copy(current = current, best = maxOf(s.best, current), lastSuccessDay = day) to true
+    }
+
+    /** A miss on [day] resets the streak, unless that day was already a success. */
+    fun miss(s: StreakState, day: Long): StreakState =
+        if (s.doneOn(day)) s else s.copy(current = 0, lastMissDay = day)
+
+    /** XP for a success with streak [streak]: the type's base plus a bonus that grows for ten days. */
+    fun xpFor(type: AlarmType, streak: Int): Int = type.xp + 2 * (streak - 1).coerceIn(0, 10)
+
+    /** Whether a ring at [ringAt] counts: the alarm must have been set at least an hour before. */
+    fun counts(alarm: Alarm, ringAt: Long): Boolean = alarm.type.tracked && ringAt - alarm.armedAt >= MIN_ARMED_MS
 }
 
 /**

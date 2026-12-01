@@ -5,6 +5,9 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +54,7 @@ import androidx.navigation.NavController
 import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
+import com.openfocushq.openfocus.clock.AlarmType
 import com.openfocushq.openfocus.ui.components.appContainer
 import java.time.DayOfWeek
 import java.time.format.TextStyle
@@ -57,14 +62,17 @@ import java.util.Locale
 
 /** Add (`id` null) or edit an alarm: time wheels, repeat, label, sound, vibration and snooze. */
 @Composable
-fun AlarmEditorScreen(nav: NavController, id: String?) {
+fun AlarmEditorScreen(nav: NavController, id: String?, newType: AlarmType = AlarmType.REGULAR) {
     val c = appContainer()
     val context = LocalContext.current
     val existing = remember(id) { id?.let { c.clock.alarm(it) } }
     val original = remember(id) {
-        existing ?: java.time.LocalTime.now().plusHours(1).let { c.clock.newAlarm(it.hour, 0) }
+        existing ?: if (newType != AlarmType.REGULAR) c.clock.newAlarmOfType(newType)
+        else java.time.LocalTime.now().plusHours(1).let { c.clock.newAlarm(it.hour, 0) }
     }
     var a by remember(id) { mutableStateOf(original) }
+    var wheelKey by remember { mutableIntStateOf(0) }
+    var timeTouched by remember { mutableStateOf(existing != null) }
     val is24 = remember { DateFormat.is24HourFormat(context) }
     val now = rememberNow(true, 30_000)
     val askNotifications = rememberNotificationAsk()
@@ -73,6 +81,9 @@ fun AlarmEditorScreen(nav: NavController, id: String?) {
         askNotifications()
         val toSave = a.copy(
             enabled = true, snoozedUntil = null, snoozeCount = 0, label = a.label.trim(),
+            // Counts as freshly set: a ring within the hour won't count for streaks.
+            armedAt = if (existing != null && a.hour == original.hour && a.minute == original.minute &&
+                a.days == original.days && a.type == original.type && original.enabled) original.armedAt else System.currentTimeMillis(),
             deleteAfterRing = a.deleteAfterRing && !a.repeats,
             // A changed time or repeat makes any skipped ring meaningless.
             skipAt = a.skipAt.takeIf { a.hour == original.hour && a.minute == original.minute && a.days == original.days },
@@ -92,13 +103,23 @@ fun AlarmEditorScreen(nav: NavController, id: String?) {
             IconButton(onClick = ::save) { Icon(Icons.Filled.Check, stringResource(R.string.clock_save), tint = MaterialTheme.colorScheme.primary) }
         }
 
-        TimeWheels(a.hour, a.minute, is24) { h, m -> a = a.copy(hour = h, minute = m) }
+        // Re-created when a type's default time is applied, so the wheels jump to it.
+        key(wheelKey) { TimeWheels(a.hour, a.minute, is24) { h, m -> a = a.copy(hour = h, minute = m); timeTouched = true } }
         AlarmSchedule.nextTrigger(a.copy(enabled = true, skipAt = null), now)?.let {
             Text(stringResource(R.string.clock_rings_in, untilText(it - now)), Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
 
+        if (a.id != com.openfocushq.openfocus.clock.Bedtime.ALARM_ID) {
+            AlarmTypePicker(a.type) { t ->
+                // A new alarm whose time hasn't been touched takes the type's usual time and days.
+                a = if (existing == null && !timeTouched) {
+                    wheelKey++
+                    a.copy(type = t, hour = t.hour, minute = t.minute, days = t.days)
+                } else a.copy(type = t)
+            }
+        }
         Card(shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(stringResource(R.string.clock_repeat), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(vertical = 8.dp))
@@ -167,3 +188,27 @@ fun AlarmEditorScreen(nav: NavController, id: String?) {
     }
 }
 
+/** Regular, or one of the predefined types that keep a streak. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AlarmTypePicker(selected: AlarmType, onSelect: (AlarmType) -> Unit) {
+    val c = appContainer()
+    val state by c.clock.state.collectAsState()
+    Card(shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.clock_alarm_type), style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AlarmType.entries.forEach { t ->
+                    FilterChip(
+                        selected = t == selected, onClick = { onSelect(t) },
+                        leadingIcon = { Icon(AlarmTypeUi.icon(t), null, Modifier.size(18.dp)) },
+                        label = { Text(stringResource(AlarmTypeUi.name(t))) },
+                    )
+                }
+            }
+            Text(stringResource(AlarmTypeUi.rule(selected)), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (selected.tracked) StreakChip(selected, c.clock.streak(selected, state))
+        }
+    }
+}

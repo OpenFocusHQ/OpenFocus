@@ -42,6 +42,7 @@ data class Ringing(
     val snoozeMinutes: Int = Alarm.DEFAULT_SNOOZE_MINUTES,
     /** Coins the next snooze costs (alarms only). */
     val snoozeCost: Int = 0,
+    val type: AlarmType = AlarmType.REGULAR,
 )
 
 /**
@@ -150,9 +151,15 @@ class ClockManager(
     // ---- Alarms ----
 
     /** A new alarm with the user's default sound. */
-    fun newAlarm(hour: Int, minute: Int) = value.settings.let {
-        Alarm(id = newId(), hour = hour, minute = minute, ringtone = it.defaultRingtone, ringtoneName = it.defaultRingtoneName)
+    fun newAlarm(hour: Int, minute: Int, type: AlarmType = AlarmType.REGULAR) = value.settings.let {
+        Alarm(
+            id = newId(), hour = hour, minute = minute, ringtone = it.defaultRingtone, ringtoneName = it.defaultRingtoneName,
+            type = type, armedAt = now(),
+        )
     }
+
+    /** A new alarm of a predefined type, with that type's usual time and days. */
+    fun newAlarmOfType(type: AlarmType) = newAlarm(type.hour, type.minute, type).copy(days = type.days)
 
     fun saveAlarm(alarm: Alarm) {
         store.update { s ->
@@ -166,7 +173,7 @@ class ClockManager(
         val a = alarm(id) ?: return
         // Turning an alarm off also drops any pending snooze and skip.
         saveAlarm(
-            if (enabled) a.copy(enabled = true)
+            if (enabled) a.copy(enabled = true, armedAt = if (a.enabled) a.armedAt else now())
             else a.copy(enabled = false, snoozedUntil = null, snoozeCount = 0, skipAt = null),
         )
     }
@@ -246,7 +253,7 @@ class ClockManager(
         ring(
             Ringing(
                 RingKind.ALARM, id, a.label.ifBlank { if (id == Bedtime.ALARM_ID) context.getString(R.string.clock_good_morning) else "" }, a.ringtone, a.vibrate,
-                after.canSnooze, a.snoozeMinutes, value.settings.snoozePrice(after),
+                after.canSnooze, a.snoozeMinutes, value.settings.snoozePrice(after), a.type,
             ),
         )
     }
@@ -271,7 +278,7 @@ class ClockManager(
 
     fun updateBedtime(f: (Bedtime) -> Bedtime) {
         val b = store.update { it.copy(bedtime = f(it.bedtime)) }.bedtime
-        saveAlarm(BedtimeSchedule.wakeAlarm(b, alarm(Bedtime.ALARM_ID)))
+        saveAlarm(BedtimeSchedule.wakeAlarm(b, alarm(Bedtime.ALARM_ID), now()))
         scheduleBedtime()
         onBedtimeChanged?.invoke(b)
     }
@@ -279,8 +286,8 @@ class ClockManager(
     /** Changes the wake-up alarm's sound, vibration or snooze (its time comes from the bedtime schedule). */
     fun updateWakeAlarm(f: (Alarm) -> Alarm) {
         val b = value.bedtime
-        val current = alarm(Bedtime.ALARM_ID) ?: BedtimeSchedule.wakeAlarm(b, null)
-        saveAlarm(BedtimeSchedule.wakeAlarm(b, f(current)))
+        val current = alarm(Bedtime.ALARM_ID) ?: BedtimeSchedule.wakeAlarm(b, null, now())
+        saveAlarm(BedtimeSchedule.wakeAlarm(b, f(current), now()))
     }
 
     private fun scheduleBedtime() {
@@ -351,7 +358,11 @@ class ClockManager(
 
     internal fun recordCheckIn(night: Long) = store.update { it.copy(lastCheckInNight = night) }
 
-    internal fun recordWakeReward(day: Long) = store.update { it.copy(lastWakeRewardDay = day) }
+    internal fun updateStreak(type: AlarmType, f: (StreakState) -> StreakState): StreakState =
+        store.update { s -> s.copy(streaks = s.streaks + (type to f(s.streaks[type] ?: StreakState()))) }.streaks.getValue(type)
+
+    /** Current streak for [type] (0 if none). */
+    fun streak(type: AlarmType, state: ClockState = value): StreakState = state.streaks[type] ?: StreakState()
 
     // ---- Ringing ----
 

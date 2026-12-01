@@ -67,6 +67,13 @@ import androidx.navigation.NavController
 import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
+import com.openfocushq.openfocus.clock.AlarmType
+import com.openfocushq.openfocus.clock.ClockState
+import com.openfocushq.openfocus.clock.StreakState
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
 import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.clock.StopwatchState
 import com.openfocushq.openfocus.clock.TimerPreset
@@ -449,12 +456,9 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
             }
         }
         SectionHeader(stringResource(R.string.clock_alarms)) {
-            TextButton(onClick = { nav.navigate("alarm_edit/new") }) {
-                Icon(Icons.Filled.Add, null)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(R.string.clock_add_alarm))
-            }
+            AddAlarmButton(nav)
         }
+        StreakRow(state, alarms)
         if (alarms.isEmpty()) {
             Text(stringResource(R.string.clock_alarms_empty), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -520,9 +524,16 @@ private fun AlarmCard(
                     formatAlarmTime(a.hour, a.minute), style = NumberStyle.copy(fontSize = 40.sp),
                     color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
                 )
-                val parts = listOfNotNull(a.label.takeIf { it.isNotBlank() }, daysText(a.days))
-                Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val typeName = if (a.type != AlarmType.REGULAR) stringResource(AlarmTypeUi.name(a.type)) else null
+                val parts = listOfNotNull(a.label.takeIf { it.isNotBlank() } ?: typeName, daysText(a.days))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (a.type != AlarmType.REGULAR) {
+                        Icon(AlarmTypeUi.icon(a.type), typeName, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 when {
                     snoozed != null -> StatusLine(Icons.Filled.Snooze, stringResource(R.string.clock_snoozed_until, formatTime(snoozed)))
                     a.enabled && a.skipAt != null && a.skipAt > now ->
@@ -544,5 +555,73 @@ private fun StatusLine(icon: androidx.compose.ui.graphics.vector.ImageVector, te
         Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(4.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** "Add alarm" opens a menu of the predefined types, plus a plain alarm. */
+@Composable
+private fun AddAlarmButton(nav: NavController) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }) {
+            Icon(Icons.Filled.Add, null)
+            Spacer(Modifier.width(4.dp))
+            Text(stringResource(R.string.clock_add_alarm))
+        }
+        DropdownMenu(open, { open = false }) {
+            (AlarmType.TRACKED + AlarmType.REGULAR).forEach { t ->
+                DropdownMenuItem(
+                    leadingIcon = { Icon(AlarmTypeUi.icon(t), null) },
+                    text = { Text(stringResource(if (t == AlarmType.REGULAR) R.string.clock_custom_alarm else AlarmTypeUi.name(t))) },
+                    onClick = { open = false; nav.navigate("alarm_edit/new:${t.name}") },
+                )
+            }
+        }
+    }
+}
+
+/** Streak chips for each type that has an alarm or a streak history. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun StreakRow(
+    state: ClockState, alarms: List<com.openfocushq.openfocus.clock.Alarm>,
+    types: List<AlarmType> = AlarmType.TRACKED, showAll: Boolean = false,
+) {
+    val c = appContainer()
+    val shown = types.filter { t -> showAll || alarms.any { it.type == t } || c.clock.streak(t, state).best > 0 }
+    if (shown.isEmpty()) return
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { t -> StreakChip(t, c.clock.streak(t, state)) }
+    }
+}
+
+/** "☀ Wake up · 🔥 5 days · best 12". */
+@Composable
+internal fun StreakChip(type: AlarmType, s: StreakState) {
+    val name = stringResource(AlarmTypeUi.name(type))
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (s.current > 0) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(AlarmTypeUi.icon(type), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Column {
+                Text(name, style = MaterialTheme.typography.labelMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.LocalFireDepartment, null, Modifier.size(16.dp),
+                        tint = if (s.current > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                    )
+                    Text(
+                        pluralStringResource(R.plurals.clock_streak_days, s.current, s.current) +
+                            if (s.best > s.current) " · " + stringResource(R.string.clock_streak_best, s.best) else "",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
     }
 }

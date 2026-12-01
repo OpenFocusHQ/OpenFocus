@@ -190,7 +190,10 @@ object Notifications {
         val timer = r.kind == RingKind.TIMER
         val b = ringBuilder(context, CH_RING, r, fullScreen = true)
             .setOngoing(true)
-            .addAction(0, context.getString(if (timer) R.string.clock_stop else R.string.clock_dismiss), ringAction(context, RingService.ACTION_DISMISS, 10))
+            .addAction(
+                0, context.getString(if (timer) R.string.clock_stop else com.openfocushq.openfocus.ui.clock.AlarmTypeUi.doneLabel(r.type)),
+                ringAction(context, RingService.ACTION_DISMISS, 10),
+            )
         if (r.canSnooze) {
             b.addAction(
                 0,

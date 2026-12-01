@@ -42,6 +42,7 @@ object EventTypes {
     const val ALARM_SNOOZED = "alarm_snoozed"
     const val WOKE_UP = "woke_up"
     const val BEDTIME_CHECK_IN = "bedtime_check_in"
+    const val ALARM_DONE = "alarm_done"
 
     /** Events caused by quests themselves; quest listeners ignore these to avoid feedback loops. */
     val QUEST_EVENTS = setOf(QUEST_STARTED, QUEST_STAGE_DONE, QUEST_DONE, BOSS_STRIKE)

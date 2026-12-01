@@ -39,7 +39,11 @@ class RingService : Service() {
     private var rampStartedAt = 0L
     private val autoSilence = Runnable {
         val r = clock.ringing.value
-        if (r?.kind == RingKind.ALARM && r.canSnooze) snooze(r, auto = true) else dismiss()
+        when {
+            r?.kind == RingKind.ALARM && r.canSnooze -> snooze(r, auto = true)
+            r?.kind == RingKind.ALARM -> ignored(r) // rang out with no snoozes left: nobody got up
+            else -> dismiss()
+        }
     }
     private val ramp = object : Runnable {
         override fun run() {
@@ -67,6 +71,7 @@ class RingService : Service() {
                     canSnooze = intent.getBooleanExtra(EXTRA_CAN_SNOOZE, true),
                     snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, Alarm.DEFAULT_SNOOZE_MINUTES),
                     snoozeCost = intent.getIntExtra(EXTRA_SNOOZE_COST, 0),
+                    type = runCatching { AlarmType.valueOf(intent.getStringExtra(EXTRA_TYPE) ?: "") }.getOrDefault(AlarmType.REGULAR),
                 )
                 ServiceCompat.startForeground(
                     this, Notifications.RING_ID, Notifications.ringing(this, r),
@@ -105,7 +110,7 @@ class RingService : Service() {
             withContext(Dispatchers.Main) {
                 when {
                     snoozed -> finish()
-                    auto -> { clock.onRingDismissed(r); finish() }
+                    auto -> ignored(r)
                     else -> Toast.makeText(this@RingService, getString(R.string.clock_cant_afford_snooze, r.snoozeCost), Toast.LENGTH_LONG).show()
                 }
             }
@@ -115,10 +120,20 @@ class RingService : Service() {
     private fun dismiss() {
         clock.ringing.value?.let { r ->
             container.appScope.launch {
-                container.clockRewards.dismissed(r) // first-ring reward, before the snooze count resets
+                // Streak and reward first, before the snooze count resets.
+                val message = container.clockRewards.dismissed(r)
                 clock.onRingDismissed(r)
+                // The app may not be open to show the usual snackbar.
+                if (message != null) withContext(Dispatchers.Main) { Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show() }
             }
         }
+        finish()
+    }
+
+    /** The alarm went quiet without anyone stopping it: a miss for its streak. */
+    private fun ignored(r: Ringing) {
+        container.clockRewards.ignored(r)
+        clock.onRingDismissed(r)
         finish()
     }
 
@@ -218,6 +233,7 @@ class RingService : Service() {
         private const val EXTRA_CAN_SNOOZE = "canSnooze"
         private const val EXTRA_SNOOZE_MINUTES = "snoozeMinutes"
         private const val EXTRA_SNOOZE_COST = "snoozeCost"
+        private const val EXTRA_TYPE = "type"
         private const val MIN_VOLUME = 0.05f
         private const val RAMP_STEP_MS = 1_000L
 
@@ -226,7 +242,7 @@ class RingService : Service() {
                 .putExtra(EXTRA_KIND, r.kind.name).putExtra(EXTRA_ALARM_ID, r.alarmId).putExtra(EXTRA_LABEL, r.label)
                 .putExtra(EXTRA_RINGTONE, r.ringtone).putExtra(EXTRA_VIBRATE, r.vibrate)
                 .putExtra(EXTRA_CAN_SNOOZE, r.canSnooze).putExtra(EXTRA_SNOOZE_MINUTES, r.snoozeMinutes)
-                .putExtra(EXTRA_SNOOZE_COST, r.snoozeCost)
+                .putExtra(EXTRA_SNOOZE_COST, r.snoozeCost).putExtra(EXTRA_TYPE, r.type.name)
 
         fun actionIntent(context: Context, action: String): Intent = Intent(context, RingService::class.java).setAction(action)
     }

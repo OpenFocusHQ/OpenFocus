@@ -117,7 +117,7 @@
     <string name="clock_bedtime_reminder">Bedtime reminder</string>
     <string name="clock_n_min_before">%1$d min before</string>
     <string name="clock_wake_up_alarm">Wake-up alarm</string>
-    <string name="clock_wake_reward_hint">Get up on the first ring for +%1$d XP and %2$d coins, once a day.</string>
+    <string name="clock_wake_reward_hint">A "Wake up" alarm: getting up on the first ring earns +%1$d XP and %2$d coins and keeps your streak going.</string>
     <string name="clock_bedtime_mode">Bedtime mode</string>
     <string name="clock_bedtime_dnd">Do Not Disturb overnight</string>
     <string name="clock_bedtime_dnd_hint">Turned on at bedtime and off at wake-up. Alarms still ring.</string>
@@ -134,10 +134,8 @@
     <string name="clock_bedtime_reminder_text">Wake up at %1$s: %2$d h %3$d min of sleep.</string>
     <string name="clock_heading_to_bed_xp">Heading to bed (+%1$d XP)</string>
     <string name="clock_heading_to_bed_q">Heading to bed?</string>
-    <string name="clock_check_in_reward">Check in on time for +%1$d XP and %2$d coins.</string>
+    <string name="clock_check_in_reward">Check in on time for +%1$d XP and %2$d coins, and keep your sleep streak.</string>
     <string name="clock_check_in">Check in</string>
-    <string name="clock_bedtime_reward">Off to bed on time. Sleep well! +%1$d XP, +%2$d coins</string>
-    <string name="clock_woke_up_reward">Up on the first ring! +%1$d XP, +%2$d coins</string>
     <string name="clock_snooze_paid">Snoozed %1$d min for %2$d coins</string>
     <string name="clock_snooze_n_cost">Snooze %1$d min · %2$d coins</string>
     <string name="clock_you_have_coins">You have %1$d coins.</string>
@@ -153,6 +151,34 @@
     <string name="clock_today_next_alarm">Next alarm %1$s (in %2$s)</string>
     <string name="clock_today_bedtime">Bedtime %1$s · wake up %2$s</string>
 
+    <string name="clock_type_regular">Alarm</string>
+    <string name="clock_type_wake_up">Wake up</string>
+    <string name="clock_type_sleep">Go to sleep</string>
+    <string name="clock_type_workout">Workout</string>
+    <string name="clock_type_medicine">Take medicine</string>
+    <string name="clock_custom_alarm">Custom alarm</string>
+    <string name="clock_alarm_type">Type</string>
+    <string name="clock_done_wake_up">I\'m up</string>
+    <string name="clock_done_sleep">Going to bed</string>
+    <string name="clock_done_workout">Done</string>
+    <string name="clock_done_medicine">Taken</string>
+    <string name="clock_rule_regular">A plain alarm, with no streak.</string>
+    <string name="clock_rule_wake_up">Keep the streak by getting up on the first ring. Snoozing or sleeping through breaks it.</string>
+    <string name="clock_rule_sleep">Keep the streak by going to bed when it rings (or by checking in at bedtime). Snoozing or ignoring it breaks it.</string>
+    <string name="clock_rule_done">Keep the streak by tapping Done when it rings. Snoozing is fine; ignoring it breaks the streak.</string>
+    <string name="clock_streak_success">%1$s: %2$d-day streak! +%3$d XP, +%4$d coins</string>
+    <string name="clock_streak_milestone">Milestone bonus for %1$d days: +%2$d coins.</string>
+    <string name="clock_streak_broken">%1$s streak of %2$d days ended. Start a new one tomorrow.</string>
+    <string name="clock_streak_best">best %1$d</string>
+    <string name="clock_ring_streak">🔥 %1$d-day streak. Keep it going!</string>
+    <string name="clock_ring_streak_start">Start a streak today.</string>
+    <string name="clock_ring_snooze_breaks">Snoozing ends the streak.</string>
+    <string name="clock_swipe_up_to">Swipe up: %1$s</string>
+
+    <plurals name="clock_streak_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
     <plurals name="clock_n_selected">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>

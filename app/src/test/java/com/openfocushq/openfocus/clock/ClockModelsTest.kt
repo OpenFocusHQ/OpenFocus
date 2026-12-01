@@ -162,4 +162,50 @@ class BedtimeScheduleTest {
         assertEquals(15, s.snoozePrice(Alarm("a", 7, 0, snoozeCount = 2)))
         assertEquals(0, ClockSettings(snoozeCost = 0).snoozePrice(Alarm("a", 7, 0, snoozeCount = 2)))
     }
+
+    @Test fun bedtimeWakeAlarmIsAWakeUpAlarm() {
+        assertEquals(AlarmType.WAKE_UP, BedtimeSchedule.wakeAlarm(weeknights, null, 5).type)
+        assertEquals(5L, BedtimeSchedule.wakeAlarm(weeknights, null, 5).armedAt)
+        // Unchanged schedule keeps its armed time; a new wake-up time re-arms it.
+        val a = BedtimeSchedule.wakeAlarm(weeknights, null, 5)
+        assertEquals(5L, BedtimeSchedule.wakeAlarm(weeknights, a, 99).armedAt)
+        assertEquals(99L, BedtimeSchedule.wakeAlarm(weeknights.copy(wakeHour = 8), a, 99).armedAt)
+    }
+}
+
+class StreaksTest {
+    private val zone = ZoneId.of("Europe/London")
+    private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int) = LocalDateTime.of(y, mo, d, h, mi).atZone(zone).toInstant().toEpochMilli()
+
+    @Test fun successCountsOnceADayAndMissResets() {
+        var s = StreakState()
+        s = Streaks.success(s, 10).first
+        assertFalse(Streaks.success(s, 10).second)
+        s = Streaks.success(s, 11).first
+        assertEquals(2, s.current)
+        // A miss later on a day that was already a success changes nothing.
+        assertEquals(s, Streaks.miss(s, 11))
+        s = Streaks.miss(s, 12)
+        assertEquals(0, s.current)
+        assertEquals(2, s.best)
+    }
+
+    @Test fun goingToBedAfterMidnightCountsForTheEveningBefore() {
+        val evening = Streaks.dayFor(AlarmType.SLEEP, at(2026, 12, 1, 23, 0), zone)
+        assertEquals(evening, Streaks.dayFor(AlarmType.SLEEP, at(2026, 12, 2, 1, 30), zone))
+        assertEquals(evening + 1, Streaks.dayFor(AlarmType.WAKE_UP, at(2026, 12, 2, 1, 30), zone))
+    }
+
+    @Test fun xpGrowsWithTheStreakForTenDays() {
+        assertEquals(AlarmType.WAKE_UP.xp, Streaks.xpFor(AlarmType.WAKE_UP, 1))
+        assertEquals(AlarmType.WAKE_UP.xp + 20, Streaks.xpFor(AlarmType.WAKE_UP, 11))
+        assertEquals(AlarmType.WAKE_UP.xp + 20, Streaks.xpFor(AlarmType.WAKE_UP, 50))
+    }
+
+    @Test fun onlyTrackedAlarmsSetAnHourAgoCount() {
+        val a = Alarm("a", 7, 0, type = AlarmType.WAKE_UP, armedAt = 0)
+        assertTrue(Streaks.counts(a, Streaks.MIN_ARMED_MS))
+        assertFalse(Streaks.counts(a, Streaks.MIN_ARMED_MS - 1))
+        assertFalse(Streaks.counts(a.copy(type = AlarmType.REGULAR), Long.MAX_VALUE))
+    }
 }

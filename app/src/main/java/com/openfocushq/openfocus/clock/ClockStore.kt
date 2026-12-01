@@ -17,8 +17,8 @@ data class ClockState(
     val bedtime: Bedtime = Bedtime(),
     /** True while Do Not Disturb is on because of bedtime, so we only undo our own change. */
     val dndByBedtime: Boolean = false,
-    /** Epoch day of the last "up on the first ring" reward (one a day). */
-    val lastWakeRewardDay: Long = 0,
+    /** Streak per tracked alarm type. */
+    val streaks: Map<AlarmType, StreakState> = emptyMap(),
     /** Start time of the night last checked in for at bedtime (one a night). */
     val lastCheckInNight: Long = 0,
 ) {
@@ -52,7 +52,14 @@ class ClockStore(context: Context) {
             .putString("settings", settingsJson(next.settings))
             .putString("bedtime", bedtimeJson(next.bedtime))
             .putBoolean("dndByBedtime", next.dndByBedtime)
-            .putLong("lastWakeRewardDay", next.lastWakeRewardDay)
+            .putString("streaks", JSONObject().apply {
+                next.streaks.forEach { (t, st) ->
+                    put(t.name, JSONObject().apply {
+                        put("current", st.current); put("best", st.best)
+                        put("lastSuccessDay", st.lastSuccessDay); put("lastMissDay", st.lastMissDay)
+                    })
+                }
+            }.toString())
             .putLong("lastCheckInNight", next.lastCheckInNight)
             .commit()
         _state.value = next
@@ -67,9 +74,21 @@ class ClockStore(context: Context) {
         settings = prefs.getString("settings", null)?.let { parseSettings(it) } ?: ClockSettings(),
         bedtime = prefs.getString("bedtime", null)?.let { parseBedtime(it) } ?: Bedtime(),
         dndByBedtime = prefs.getBoolean("dndByBedtime", false),
-        lastWakeRewardDay = prefs.getLong("lastWakeRewardDay", 0),
+        streaks = prefs.getString("streaks", null)?.let { parseStreaks(it) } ?: emptyMap(),
         lastCheckInNight = prefs.getLong("lastCheckInNight", 0),
     )
+
+    private fun parseStreaks(json: String): Map<AlarmType, StreakState> = runCatching {
+        val o = JSONObject(json)
+        o.keys().asSequence().mapNotNull { k ->
+            val t = runCatching { AlarmType.valueOf(k) }.getOrNull() ?: return@mapNotNull null
+            val v = o.getJSONObject(k)
+            t to StreakState(
+                current = v.optInt("current"), best = v.optInt("best"),
+                lastSuccessDay = v.optLong("lastSuccessDay", Long.MIN_VALUE), lastMissDay = v.optLong("lastMissDay", Long.MIN_VALUE),
+            )
+        }.toMap()
+    }.getOrDefault(emptyMap())
 
     private fun bedtimeJson(b: Bedtime) = JSONObject().apply {
         put("enabled", b.enabled); put("bedHour", b.bedHour); put("bedMinute", b.bedMinute)
@@ -135,6 +154,7 @@ class ClockStore(context: Context) {
         put("snoozeMinutes", a.snoozeMinutes); put("snoozeTimes", a.snoozeTimes); put("snoozeCount", a.snoozeCount)
         put("deleteAfterRing", a.deleteAfterRing)
         a.skipAt?.let { put("skipAt", it) }
+        put("type", a.type.name); put("armedAt", a.armedAt)
     }
 
     private fun parseAlarms(json: String): List<Alarm> = runCatching {
@@ -154,6 +174,8 @@ class ClockStore(context: Context) {
                 snoozeCount = o.optInt("snoozeCount", 0),
                 deleteAfterRing = o.optBoolean("deleteAfterRing", false),
                 skipAt = o.optLongOrNull("skipAt"),
+                type = runCatching { AlarmType.valueOf(o.optString("type")) }.getOrDefault(AlarmType.REGULAR),
+                armedAt = o.optLong("armedAt", 0),
             )
         }
     }.getOrDefault(emptyList())

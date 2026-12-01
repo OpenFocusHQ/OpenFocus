@@ -29,6 +29,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.openfocushq.openfocus.clock.AlarmType
 import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.ui.components.appContainer
 import com.openfocushq.openfocus.ui.clock.AlarmEditorScreen
@@ -127,7 +128,14 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
                 GoalDetailScreen(nav, it.arguments!!.getString("id")!!)
             }
             composable("alarm_edit/{id}", listOf(navArgument("id") { type = NavType.StringType })) {
-                AlarmEditorScreen(nav, it.arguments?.getString("id")?.takeIf { id -> id != "new" })
+                // "new" or "new:WAKE_UP" for a new alarm (of a predefined type), else an alarm id.
+                val raw = it.arguments?.getString("id").orEmpty()
+                if (raw.startsWith("new")) {
+                    val type = raw.substringAfter(':', "").let { t -> AlarmType.entries.firstOrNull { e -> e.name == t } } ?: AlarmType.REGULAR
+                    AlarmEditorScreen(nav, null, type)
+                } else {
+                    AlarmEditorScreen(nav, raw)
+                }
             }
             composable("clock_settings") { ClockSettingsScreen(nav) }
             composable("apps/{mode}", listOf(navArgument("mode") { type = NavType.StringType })) {

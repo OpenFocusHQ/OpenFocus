@@ -54,6 +54,7 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.clock.Alarm
+import com.openfocushq.openfocus.clock.AlarmType
 import com.openfocushq.openfocus.clock.Bedtime
 import com.openfocushq.openfocus.clock.BedtimeSchedule
 import com.openfocushq.openfocus.clock.ClockState
@@ -98,6 +99,11 @@ fun BedtimePanel() {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BedtimeDial(b)
         BedtimeStatus(state, now)
+        // Bedtime feeds two streaks: getting up with the wake-up alarm, and checking in at bedtime.
+        StreakRow(
+            state, emptyList(),
+            listOf(AlarmType.SLEEP, AlarmType.WAKE_UP).filter { b.enabled || c.clock.streak(it, state).best > 0 }, showAll = true,
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TimeTile(Icons.Filled.Bedtime, stringResource(R.string.clock_bedtime), formatAlarmTime(b.bedHour, b.bedMinute), Modifier.weight(1f)) { editing = "bed" }
             TimeTile(Icons.Filled.WbSunny, stringResource(R.string.clock_wake_up), formatAlarmTime(b.wakeHour, b.wakeMinute), Modifier.weight(1f)) { editing = "wake" }
@@ -330,8 +336,11 @@ fun TodayClockCard(nav: NavController) {
     val next = remember(state, now) { c.clock.nextAlarm(state) }
     val b = state.bedtime
     val bedtimeOn = b.enabled && b.days.isNotEmpty()
-    if (next == null && !bedtimeOn) return
+    val hasStreaks = AlarmType.TRACKED.any { c.clock.streak(it, state).best > 0 }
+    if (next == null && !bedtimeOn && !hasStreaks) return
     CheckInCard(state)
+    StreakRow(state, c.clock.userAlarms(state) + listOfNotNull(state.alarms.firstOrNull { it.id == Bedtime.ALARM_ID && it.enabled }))
+    if (next == null && !bedtimeOn) return
     Card(
         onClick = {
             c.clock.tool.value = if (bedtimeOn) ClockTool.BEDTIME else ClockTool.ALARMS

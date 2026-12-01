@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -40,12 +41,15 @@ class ClockRewardsTest {
     private fun coins() = runBlocking { c.game.profile().coins }
     private fun xp() = runBlocking { c.game.profile().totalXp }
 
-    private fun ringingAlarm(): Alarm {
-        val a = clock.newAlarm(7, 0).copy(days = AlarmSchedule.EVERY_DAY)
+    /** An alarm of [type] set two hours ago, ringing now. */
+    private fun ringingAlarm(type: AlarmType = AlarmType.WAKE_UP): Alarm {
+        val a = clock.newAlarm(7, 0, type).copy(days = AlarmSchedule.EVERY_DAY, armedAt = now - 2 * 60 * 60_000L)
         clock.saveAlarm(a)
         clock.onAlarmFired(a.id)
         return clock.alarm(a.id)!!
     }
+
+    private fun ring(a: Alarm) = Ringing(RingKind.ALARM, a.id, "", type = a.type)
 
     @Test fun snoozingCostsCoinsAndIsRefusedWhenBroke() = runBlocking {
         c.game.updateProfile { it.copy(coins = 7) }
@@ -67,27 +71,68 @@ class ClockRewardsTest {
         assertTrue(rewards.snooze(ringingAlarm().id))
     }
 
-    @Test fun gettingUpOnTheFirstRingIsRewardedOnceADay() = runBlocking {
-        val a = ringingAlarm()
+    @Test fun gettingUpOnTheFirstRingBuildsAStreakAndPaysOnceADay() = runBlocking {
         val xp0 = xp(); val coins0 = coins()
-        rewards.dismissed(Ringing(RingKind.ALARM, a.id, ""))
+        val a = ringingAlarm()
+        assertNotNull(rewards.dismissed(ring(a)))
         assertEquals(xp0 + GameRules.WAKE_XP, xp())
         assertEquals(coins0 + GameRules.WAKE_COINS, coins())
-        // A second alarm the same morning earns nothing more.
-        rewards.dismissed(Ringing(RingKind.ALARM, ringingAlarm().id, ""))
-        assertEquals(xp0 + GameRules.WAKE_XP, xp())
+        assertEquals(1, clock.streak(AlarmType.WAKE_UP).current)
+        // A second wake-up alarm the same morning earns nothing more.
+        assertNull(rewards.dismissed(ring(ringingAlarm())))
+        assertEquals(1, clock.streak(AlarmType.WAKE_UP).current)
+        // Next morning: streak 2, with a bigger XP reward.
+        now += 24 * 60 * 60_000L
+        val xp1 = xp()
+        rewards.dismissed(ring(ringingAlarm()))
+        assertEquals(2, clock.streak(AlarmType.WAKE_UP).current)
+        assertEquals(xp1 + Streaks.xpFor(AlarmType.WAKE_UP, 2), xp())
     }
 
-    @Test fun noWakeRewardAfterSnoozingOrInTheEvening() = runBlocking {
+    @Test fun snoozingAWakeUpAlarmBreaksTheStreak() = runBlocking {
         c.game.updateProfile { it.copy(coins = 100) }
+        clock.updateStreak(AlarmType.WAKE_UP) { StreakState(current = 4, best = 4) }
         val a = ringingAlarm()
         rewards.snooze(a.id)
+        assertEquals(0, clock.streak(AlarmType.WAKE_UP).current)
+        assertEquals(4, clock.streak(AlarmType.WAKE_UP).best)
+        // Getting up after the snooze doesn't count either.
         val xp0 = xp()
-        rewards.dismissed(Ringing(RingKind.ALARM, a.id, ""))
+        assertNull(rewards.dismissed(ring(clock.alarm(a.id)!!)))
         assertEquals(xp0, xp())
-        now = LocalDateTime.of(2026, 12, 2, 21, 0).atZone(zone).toInstant().toEpochMilli()
-        rewards.dismissed(Ringing(RingKind.ALARM, ringingAlarm().id, ""))
-        assertEquals(xp0, xp())
+    }
+
+    @Test fun snoozingMedicineIsFineButIgnoringItIsNot() = runBlocking {
+        c.game.updateProfile { it.copy(coins = 100) }
+        clock.updateStreak(AlarmType.MEDICINE) { StreakState(current = 2, best = 2) }
+        val a = ringingAlarm(AlarmType.MEDICINE)
+        rewards.snooze(a.id)
+        assertEquals(2, clock.streak(AlarmType.MEDICINE).current)
+        now += a.snoozeMinutes * 60_000L
+        clock.onAlarmFired(a.id)
+        rewards.dismissed(ring(clock.alarm(a.id)!!))
+        assertEquals(3, clock.streak(AlarmType.MEDICINE).current)
+        // Next day, it rings out with nobody there.
+        now += 24 * 60 * 60_000L
+        rewards.ignored(ring(ringingAlarm(AlarmType.MEDICINE)))
+        assertEquals(0, clock.streak(AlarmType.MEDICINE).current)
+    }
+
+    @Test fun alarmsSetWithinTheHourAndRegularAlarmsDontCount() = runBlocking {
+        val fresh = clock.newAlarm(7, 0, AlarmType.WAKE_UP).copy(armedAt = now - 10 * 60_000L)
+        clock.saveAlarm(fresh)
+        assertNull(rewards.dismissed(ring(fresh)))
+        assertNull(rewards.dismissed(ring(ringingAlarm(AlarmType.REGULAR))))
+        assertEquals(0, clock.streak(AlarmType.WAKE_UP).current)
+    }
+
+    @Test fun milestonesPayABonus() = runBlocking {
+        clock.updateStreak(AlarmType.WORKOUT) { StreakState(current = 2, best = 2, lastSuccessDay = Streaks.dayFor(AlarmType.WORKOUT, now - 86_400_000L, zone)) }
+        val coins0 = coins()
+        val msg = rewards.dismissed(ring(ringingAlarm(AlarmType.WORKOUT)))
+        assertEquals(3, clock.streak(AlarmType.WORKOUT).current)
+        assertEquals(coins0 + AlarmType.WORKOUT.coins + 3, coins())
+        assertTrue(msg!!.contains("3"))
     }
 
     @Test fun bedtimeCheckInWorksOncePerNightInsideTheWindow() = runBlocking {
@@ -98,6 +143,7 @@ class ClockRewardsTest {
         val xp0 = xp()
         assertTrue(rewards.checkIn())
         assertEquals(xp0 + GameRules.BEDTIME_XP, xp())
+        assertEquals(1, clock.streak(AlarmType.SLEEP).current)
         assertFalse(rewards.checkIn()) // already checked in tonight
         now = LocalDateTime.of(2026, 12, 2, 23, 30).atZone(zone).toInstant().toEpochMilli()
         assertTrue(rewards.checkIn()) // next night, a little late is fine

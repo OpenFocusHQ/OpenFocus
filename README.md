@@ -84,11 +84,21 @@ A tab of its own, with roughly the feature set of a phone's built-in clock app, 
   - An **upcoming alarm** notification an hour before, with *Skip this one*.
   - The sound new alarms start with, plus the timer's sound and vibration.
 
+**Alarm types and streaks:** besides plain alarms, *Add alarm* offers **Wake up**, **Go to sleep**, **Workout** and **Take medicine**. Each starts at a sensible time and days, and its button on the ringing screen says "I'm up", "Going to bed", "Done" or "Taken". Each type keeps its own 🔥 streak, shown on the Alarms tab, the Bedtime tab and Today:
+- Getting through the alarm extends the streak, once a day.
+  - The reward grows with the streak: +2 XP per day, up to +20.
+  - There are bonus coins at 3, 7, 14, 30, 60, 100, 200 and 365 days.
+- **Wake up** and **Go to sleep:** snoozing or sleeping through the alarm breaks the streak.
+- **Workout** and **Take medicine:** a snooze is fine; only ignoring the alarm breaks the streak.
+- Days with no alarm of that type, or a skipped one, don't count either way.
+- An alarm only counts if it was set at least an hour before it rings, so a quick test alarm can't farm streaks.
+- **Bedtime ties in:** its wake-up alarm is a *Wake up* alarm, and checking in at bedtime counts as *Go to sleep*. Going to bed after midnight still counts for the evening before.
+
 **How the clock plays into the game:**
 - **Snoozing costs coins:** 5 for the first snooze, 10 for the next, and so on. You can change the price or make it free in Clock settings. If you can't afford a snooze, the alarm keeps ringing, and the ringing screen shows your balance.
-- **Up on the first ring:** stopping a morning alarm without snoozing earns +10 XP and 3 coins, once a day.
-- **Bedtime check-in:** tapping *Heading to bed* (on the reminder notification, the Bedtime tab or Today), from the reminder until an hour after bedtime, earns +10 XP and 2 coins, once a night.
-- **Quests:** both of these also hit the current quest boss and can drop quest items.
+- **Streak rewards:** *Wake up* earns +10 XP and 3 coins, *Go to sleep* +10 XP and 2 coins, *Workout* +8 XP and 2 coins, and *Take medicine* +5 XP and 1 coin, plus the streak bonus.
+- **Bedtime check-in:** you can tap *Heading to bed* on the reminder notification, the Bedtime tab or Today, from the reminder until an hour after bedtime.
+- **Quests:** wake-ups, bedtimes and other completed alarms also hit the current quest boss and can drop quest items.
 - **Common timers can count towards a habit:** link *Plank · 1:00* to your *Plank* habit, and finishing the timer checks it off (with the habit's usual XP).
 - **Today screen:** shows your next alarm and tonight's bedtime.
 - **Reliability:** alarms are set up again after a reboot or a time-zone change. On Android 12+, allow *exact alarms* (and on Android 14+, *full-screen alerts*); the app shows a banner with a button to the right setting.
