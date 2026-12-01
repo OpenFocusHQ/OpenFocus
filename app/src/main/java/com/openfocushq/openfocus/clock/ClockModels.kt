@@ -44,6 +44,8 @@ data class TimerState(
     val endsAt: Long? = null,
     val pausedRemainingMs: Long? = null,
     val label: String = "",
+    /** Habit to check off when this run finishes (from a common timer). */
+    val habitId: String? = null,
 ) {
     val running: Boolean get() = endsAt != null
     val paused: Boolean get() = pausedRemainingMs != null
@@ -51,9 +53,9 @@ data class TimerState(
 
     fun remaining(now: Long): Long = endsAt?.let { (it - now).coerceAtLeast(0) } ?: pausedRemainingMs ?: durationMs
 
-    fun start(now: Long, duration: Long = durationMs, label: String = this.label): TimerState {
+    fun start(now: Long, duration: Long = durationMs, label: String = this.label, habitId: String? = null): TimerState {
         val d = duration.coerceIn(MIN_DURATION_MS, MAX_DURATION_MS)
-        return TimerState(durationMs = d, endsAt = now + d, pausedRemainingMs = null, label = label)
+        return TimerState(durationMs = d, endsAt = now + d, pausedRemainingMs = null, label = label, habitId = habitId)
     }
 
     fun pause(now: Long) = if (endsAt == null) this else copy(endsAt = null, pausedRemainingMs = remaining(now))
@@ -170,8 +172,94 @@ object AlarmSchedule {
     val EVERY_DAY: Set<Int> = (1..7).toSet()
 }
 
-/** A saved "common timer", e.g. "Tea · 3:00". Tapping it starts the timer. */
-data class TimerPreset(val id: String, val name: String, val durationMs: Long)
+/**
+ * A nightly bedtime schedule. [days] are the ISO days on which the night *starts* (bedtime falls
+ * on that day); the wake-up may be the next morning. The wake-up alarm itself is an ordinary
+ * [Alarm] with id [ALARM_ID], kept in step by [BedtimeSchedule.wakeAlarm].
+ */
+data class Bedtime(
+    val enabled: Boolean = false,
+    val bedHour: Int = 23,
+    val bedMinute: Int = 0,
+    val wakeHour: Int = 7,
+    val wakeMinute: Int = 0,
+    val days: Set<Int> = AlarmSchedule.EVERY_DAY,
+    /** Minutes before bedtime to remind; 0 = no reminder. */
+    val reminderMinutes: Int = 30,
+    val wakeAlarm: Boolean = true,
+    /** Turn on Do Not Disturb (priority only) for the night. */
+    val dnd: Boolean = false,
+    /** Add a Shield schedule so distracting apps are blocked overnight. */
+    val blockApps: Boolean = false,
+) {
+    val bedMinuteOfDay: Int get() = bedHour * 60 + bedMinute
+    val wakeMinuteOfDay: Int get() = wakeHour * 60 + wakeMinute
+
+    companion object {
+        const val ALARM_ID = "bedtime_wake"
+        val REMINDER_CHOICES = listOf(0, 15, 30, 45, 60)
+    }
+}
+
+object BedtimeSchedule {
+    /** Length of a night in minutes, 1..1440. */
+    fun sleepMinutes(b: Bedtime): Int = ((b.wakeMinuteOfDay - b.bedMinuteOfDay + 1440) % 1440).let { if (it == 0) 1440 else it }
+
+    /** Whether wake-up falls on the day after bedtime. */
+    fun overnight(b: Bedtime): Boolean = b.wakeMinuteOfDay <= b.bedMinuteOfDay
+
+    /** The days the wake-up alarm rings on. */
+    fun wakeDays(b: Bedtime): Set<Int> = if (overnight(b)) b.days.map { it % 7 + 1 }.toSet() else b.days
+
+    /** The wake-up alarm, keeping the user's sound/vibration/snooze choices from [current]. */
+    fun wakeAlarm(b: Bedtime, current: Alarm?): Alarm {
+        val base = current ?: Alarm(Bedtime.ALARM_ID, b.wakeHour, b.wakeMinute)
+        val sameTime = base.hour == b.wakeHour && base.minute == b.wakeMinute && base.days == wakeDays(b)
+        return base.copy(
+            hour = b.wakeHour, minute = b.wakeMinute, days = wakeDays(b),
+            enabled = b.enabled && b.wakeAlarm && b.days.isNotEmpty(),
+            deleteAfterRing = false,
+            // A changed schedule cancels any skipped or snoozed ring.
+            skipAt = base.skipAt.takeIf { sameTime }, snoozedUntil = base.snoozedUntil.takeIf { sameTime && b.enabled && b.wakeAlarm },
+        )
+    }
+
+    /** Next bedtime strictly after [now], or null if the schedule is off. */
+    fun nextBedtime(b: Bedtime, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? =
+        if (!b.enabled || b.days.isEmpty()) null
+        else AlarmSchedule.nextTrigger(Alarm("bed", b.bedHour, b.bedMinute, b.days), now, zone)
+
+    /** Start and end of the night containing [now], or null if it isn't bedtime now. */
+    fun currentNight(b: Bedtime, now: Long, zone: ZoneId = ZoneId.systemDefault()): Pair<Long, Long>? {
+        if (!b.enabled || b.days.isEmpty()) return null
+        val nowZ = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zone)
+        val length = sleepMinutes(b) * 60_000L
+        // The night could have started today or yesterday.
+        for (back in 0..1) {
+            val date = nowZ.toLocalDate().minusDays(back.toLong())
+            if (date.dayOfWeek.value !in b.days) continue
+            val start = date.atTime(b.bedHour, b.bedMinute).atZone(zone).toInstant().toEpochMilli()
+            if (now in start until start + length) return start to start + length
+        }
+        return null
+    }
+
+    /** When the night that starts at [bedtime] ends. */
+    fun endOf(b: Bedtime, bedtime: Long): Long = bedtime + sleepMinutes(b) * 60_000L
+
+    /** The next time bedtime starts or ends after [now]: what the Do Not Disturb switch waits for. */
+    fun nextBoundary(b: Bedtime, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? =
+        currentNight(b, now, zone)?.second ?: nextBedtime(b, now, zone)
+
+    /** Days as the Shield's bit mask (bit 0 = Monday). */
+    fun daysMask(days: Set<Int>): Int = days.fold(0) { m, d -> m or (1 shl (d - 1)) }
+}
+
+/**
+ * A saved "common timer", e.g. "Tea · 3:00". Tapping it starts the timer. With [habitId], finishing
+ * the timer checks off that habit for today.
+ */
+data class TimerPreset(val id: String, val name: String, val durationMs: Long, val habitId: String? = null)
 
 /** What the volume buttons do while an alarm rings. */
 enum class VolumeButtonAction { VOLUME, SNOOZE, DISMISS }
@@ -191,8 +279,14 @@ data class ClockSettings(
     val timerRingtone: String? = null,
     val timerRingtoneName: String = "",
     val timerVibrate: Boolean = true,
+    /** Coins the first snooze of a ring costs; each further snooze costs this much more. 0 = free. */
+    val snoozeCost: Int = 5,
 ) {
+    /** Price of the next snooze of [alarm]. */
+    fun snoozePrice(alarm: Alarm): Int = snoozeCost * (alarm.snoozeCount + 1)
+
     companion object {
+        val SNOOZE_COST_CHOICES = listOf(0, 2, 5, 10, 20)
         val RING_MINUTE_CHOICES = listOf(1, 5, 10, 15, 20, 30)
         const val RAMP_MS = 30_000L
         const val UPCOMING_MS = 60 * 60_000L

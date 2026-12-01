@@ -14,6 +14,8 @@ import androidx.core.content.ContextCompat
 import com.openfocushq.openfocus.MainActivity
 import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.clock.Alarm
+import com.openfocushq.openfocus.clock.Bedtime
+import com.openfocushq.openfocus.clock.BedtimeSchedule
 import com.openfocushq.openfocus.clock.ClockReceiver
 import com.openfocushq.openfocus.clock.RingActivity
 import com.openfocushq.openfocus.clock.RingKind
@@ -39,6 +41,7 @@ object Notifications {
     const val STOPWATCH_ID = 1102
     const val RING_ID = 1103
     const val RING_FALLBACK_ID = 1104
+    const val BEDTIME_ID = 1105
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -190,7 +193,12 @@ object Notifications {
             .addAction(0, context.getString(if (timer) R.string.clock_stop else R.string.clock_dismiss), ringAction(context, RingService.ACTION_DISMISS, 10))
         if (r.canSnooze) {
             b.addAction(
-                0, if (timer) context.getString(R.string.clock_plus_one_minute) else context.getString(R.string.clock_snooze_n, r.snoozeMinutes),
+                0,
+                when {
+                    timer -> context.getString(R.string.clock_plus_one_minute)
+                    r.snoozeCost > 0 -> context.getString(R.string.clock_snooze_n_cost, r.snoozeMinutes, r.snoozeCost)
+                    else -> context.getString(R.string.clock_snooze_n, r.snoozeMinutes)
+                },
                 ringAction(context, if (timer) RingService.ACTION_ADD_MINUTE else RingService.ACTION_SNOOZE, 11),
             )
         }
@@ -233,6 +241,33 @@ object Notifications {
     }
 
     fun cancelUpcoming(context: Context, alarmId: String) = cancel(context, upcomingId(alarmId))
+
+    /** "Bedtime in 30 min", with a button to check in for the bedtime reward. */
+    fun bedtimeReminder(context: Context, b: Bedtime, bedAt: Long) {
+        val fmt = android.text.format.DateFormat.getTimeFormat(context)
+        val minutes = ((bedAt - System.currentTimeMillis() + 59_999) / 60_000).coerceAtLeast(0)
+        val sleep = BedtimeSchedule.sleepMinutes(b)
+        val wakeAt = BedtimeSchedule.endOf(b, bedAt)
+        val checkIn = PendingIntent.getBroadcast(
+            context, 0, Intent(context, ClockReceiver::class.java).setAction(ClockReceiver.ACTION_BEDTIME_CHECK_IN),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        notify(
+            context, BEDTIME_ID,
+            NotificationCompat.Builder(context, CH_REMINDERS)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle(context.getString(R.string.clock_bedtime_in, minutes, fmt.format(java.util.Date(bedAt))))
+                .setContentText(context.getString(R.string.clock_bedtime_reminder_text, fmt.format(java.util.Date(wakeAt)), sleep / 60, sleep % 60))
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .setContentIntent(openApp(context, "bedtime"))
+                .addAction(0, context.getString(R.string.clock_heading_to_bed_xp, com.openfocushq.openfocus.core.GameRules.BEDTIME_XP), checkIn)
+                .setTimeoutAfter((bedAt - System.currentTimeMillis()).coerceAtLeast(0) + 60 * 60_000L)
+                .build(),
+        )
+    }
+
+    fun cancelBedtime(context: Context) = cancel(context, BEDTIME_ID)
 
     private fun cancel(context: Context, id: Int) {
         NotificationManagerCompat.from(context).cancel(id)

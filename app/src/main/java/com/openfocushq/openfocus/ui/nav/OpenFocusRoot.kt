@@ -2,6 +2,7 @@ package com.openfocushq.openfocus.ui.nav
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Landscape
@@ -30,8 +31,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.openfocushq.openfocus.clock.ClockTool
 import com.openfocushq.openfocus.ui.components.appContainer
-import com.openfocushq.openfocus.ui.focus.AlarmEditorScreen
-import com.openfocushq.openfocus.ui.focus.ClockSettingsScreen
+import com.openfocushq.openfocus.ui.clock.AlarmEditorScreen
+import com.openfocushq.openfocus.ui.clock.ClockScreen
+import com.openfocushq.openfocus.ui.clock.ClockSettingsScreen
 import com.openfocushq.openfocus.ui.focus.FocusScreen
 import com.openfocushq.openfocus.ui.goals.GoalDetailScreen
 import com.openfocushq.openfocus.ui.goals.GoalEditorScreen
@@ -54,6 +56,7 @@ private val tabs = listOf(
     Tab("today", "Today", Icons.Filled.Home),
     Tab("habits", "Habits", Icons.Filled.CheckCircle),
     Tab("focus", "Focus", Icons.Filled.Timer),
+    Tab("clock", "Clock", Icons.Filled.Alarm),
     Tab("goals", "Goals", Icons.Filled.Landscape),
     Tab("shield", "Shield", Icons.Filled.Shield),
 )
@@ -75,10 +78,10 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
     val graphReady = backStack != null
     LaunchedEffect(pendingRoute, graphReady) {
         if (pendingRoute != null && graphReady) {
-            // Timer, stopwatch and alarms are panels of the Focus tab.
+            // Alarms, stopwatch, timer and bedtime are panels of the Clock tab.
             val tool = ClockTool.fromRoute(pendingRoute)
             if (tool != null) container.clock.tool.value = tool
-            nav.navigateTab(if (tool != null) "focus" else pendingRoute)
+            nav.navigateTab(if (tool != null) "clock" else pendingRoute)
             onRouteConsumed()
         }
     }
@@ -105,6 +108,7 @@ fun OpenFocusRoot(pendingRoute: String?, onRouteConsumed: () -> Unit) {
             composable("today") { TodayScreen(nav) }
             composable("habits") { HabitsScreen(nav) }
             composable("focus") { FocusScreen(nav) }
+            composable("clock") { ClockScreen(nav) }
             composable("goals") { GoalsScreen(nav) }
             composable("shield") { ShieldScreen(nav) }
             composable("hero") { HeroScreen(nav) }

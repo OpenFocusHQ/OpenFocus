@@ -14,6 +14,13 @@ data class ClockState(
     val alarms: List<Alarm> = emptyList(),
     val presets: List<TimerPreset> = DEFAULT_PRESETS,
     val settings: ClockSettings = ClockSettings(),
+    val bedtime: Bedtime = Bedtime(),
+    /** True while Do Not Disturb is on because of bedtime, so we only undo our own change. */
+    val dndByBedtime: Boolean = false,
+    /** Epoch day of the last "up on the first ring" reward (one a day). */
+    val lastWakeRewardDay: Long = 0,
+    /** Start time of the night last checked in for at bedtime (one a night). */
+    val lastCheckInNight: Long = 0,
 ) {
     companion object {
         /** Common timers offered until the user changes the list. */
@@ -43,6 +50,10 @@ class ClockStore(context: Context) {
             .putString("alarms", JSONArray(next.alarms.map { alarmJson(it) }).toString())
             .putString("presets", JSONArray(next.presets.map { presetJson(it) }).toString())
             .putString("settings", settingsJson(next.settings))
+            .putString("bedtime", bedtimeJson(next.bedtime))
+            .putBoolean("dndByBedtime", next.dndByBedtime)
+            .putLong("lastWakeRewardDay", next.lastWakeRewardDay)
+            .putLong("lastCheckInNight", next.lastCheckInNight)
             .commit()
         _state.value = next
         return next
@@ -54,7 +65,31 @@ class ClockStore(context: Context) {
         alarms = prefs.getString("alarms", null)?.let { parseAlarms(it) } ?: emptyList(),
         presets = prefs.getString("presets", null)?.let { parsePresets(it) } ?: ClockState.DEFAULT_PRESETS,
         settings = prefs.getString("settings", null)?.let { parseSettings(it) } ?: ClockSettings(),
+        bedtime = prefs.getString("bedtime", null)?.let { parseBedtime(it) } ?: Bedtime(),
+        dndByBedtime = prefs.getBoolean("dndByBedtime", false),
+        lastWakeRewardDay = prefs.getLong("lastWakeRewardDay", 0),
+        lastCheckInNight = prefs.getLong("lastCheckInNight", 0),
     )
+
+    private fun bedtimeJson(b: Bedtime) = JSONObject().apply {
+        put("enabled", b.enabled); put("bedHour", b.bedHour); put("bedMinute", b.bedMinute)
+        put("wakeHour", b.wakeHour); put("wakeMinute", b.wakeMinute); put("days", JSONArray(b.days.sorted()))
+        put("reminderMinutes", b.reminderMinutes); put("wakeAlarm", b.wakeAlarm); put("dnd", b.dnd); put("blockApps", b.blockApps)
+    }.toString()
+
+    private fun parseBedtime(json: String): Bedtime? = runCatching {
+        val o = JSONObject(json)
+        val days = o.optJSONArray("days")
+        val d = Bedtime()
+        Bedtime(
+            enabled = o.optBoolean("enabled", false),
+            bedHour = o.optInt("bedHour", d.bedHour), bedMinute = o.optInt("bedMinute", d.bedMinute),
+            wakeHour = o.optInt("wakeHour", d.wakeHour), wakeMinute = o.optInt("wakeMinute", d.wakeMinute),
+            days = if (days == null) d.days else List(days.length()) { days.getInt(it) }.filter { it in 1..7 }.toSet(),
+            reminderMinutes = o.optInt("reminderMinutes", d.reminderMinutes),
+            wakeAlarm = o.optBoolean("wakeAlarm", true), dnd = o.optBoolean("dnd", false), blockApps = o.optBoolean("blockApps", false),
+        )
+    }.getOrNull()
 
     private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) getLong(key) else null
     private fun JSONObject.optStringOrNull(key: String): String? = if (has(key) && !isNull(key)) getString(key) else null
@@ -75,6 +110,7 @@ class ClockStore(context: Context) {
 
     private fun timerJson(t: TimerState) = JSONObject().apply {
         put("durationMs", t.durationMs); put("label", t.label)
+        t.habitId?.let { put("habitId", it) }
         t.endsAt?.let { put("endsAt", it) }
         t.pausedRemainingMs?.let { put("pausedRemainingMs", it) }
     }.toString()
@@ -86,6 +122,7 @@ class ClockStore(context: Context) {
             endsAt = o.optLongOrNull("endsAt"),
             pausedRemainingMs = o.optLongOrNull("pausedRemainingMs"),
             label = o.optString("label"),
+            habitId = o.optStringOrNull("habitId"),
         )
     }.getOrNull()
 
@@ -123,13 +160,14 @@ class ClockStore(context: Context) {
 
     private fun presetJson(p: TimerPreset) = JSONObject().apply {
         put("id", p.id); put("name", p.name); put("durationMs", p.durationMs)
+        p.habitId?.let { put("habitId", it) }
     }
 
     private fun parsePresets(json: String): List<TimerPreset>? = runCatching {
         val arr = JSONArray(json)
         List(arr.length()) { i ->
             val o = arr.getJSONObject(i)
-            TimerPreset(o.getString("id"), o.optString("name"), o.getLong("durationMs"))
+            TimerPreset(o.getString("id"), o.optString("name"), o.getLong("durationMs"), o.optStringOrNull("habitId"))
         }
     }.getOrNull()
 
@@ -139,7 +177,7 @@ class ClockStore(context: Context) {
         s.defaultRingtone?.let { put("defaultRingtone", it) }
         put("defaultRingtoneName", s.defaultRingtoneName)
         s.timerRingtone?.let { put("timerRingtone", it) }
-        put("timerRingtoneName", s.timerRingtoneName); put("timerVibrate", s.timerVibrate)
+        put("timerRingtoneName", s.timerRingtoneName); put("timerVibrate", s.timerVibrate); put("snoozeCost", s.snoozeCost)
     }.toString()
 
     private fun parseSettings(json: String): ClockSettings? = runCatching {
@@ -152,6 +190,7 @@ class ClockStore(context: Context) {
             defaultRingtone = o.optStringOrNull("defaultRingtone"), defaultRingtoneName = o.optString("defaultRingtoneName"),
             timerRingtone = o.optStringOrNull("timerRingtone"), timerRingtoneName = o.optString("timerRingtoneName"),
             timerVibrate = o.optBoolean("timerVibrate", true),
+            snoozeCost = o.optInt("snoozeCost", 5),
         )
     }.getOrNull()
 }

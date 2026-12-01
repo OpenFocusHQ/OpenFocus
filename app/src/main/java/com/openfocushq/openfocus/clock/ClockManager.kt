@@ -12,12 +12,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.openfocushq.openfocus.MainActivity
+import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.data.db.newId
 import com.openfocushq.openfocus.notifications.Notifications
 
-/** Which panel the Focus tab shows. */
+/** Which panel the Clock tab shows; [route] doubles as a deep link (e.g. from a notification). */
 enum class ClockTool(val route: String) {
-    FOCUS("focus"), TIMER("timer"), STOPWATCH("stopwatch"), ALARMS("alarms");
+    ALARMS("alarms"), STOPWATCH("stopwatch"), TIMER("timer"), BEDTIME("bedtime");
 
     companion object {
         fun fromRoute(route: String?): ClockTool? = entries.firstOrNull { it.route == route }
@@ -39,6 +40,8 @@ data class Ringing(
     val vibrate: Boolean = true,
     val canSnooze: Boolean = true,
     val snoozeMinutes: Int = Alarm.DEFAULT_SNOOZE_MINUTES,
+    /** Coins the next snooze costs (alarms only). */
+    val snoozeCost: Int = 0,
 )
 
 /**
@@ -57,13 +60,19 @@ class ClockManager(
     private val _ringing = MutableStateFlow<Ringing?>(null)
     val ringing: StateFlow<Ringing?> = _ringing.asStateFlow()
 
-    /** The panel the Focus tab should show; notifications and deep links set it. */
-    val tool = MutableStateFlow(ClockTool.FOCUS)
+    /** The panel the Clock tab should show; notifications and deep links set it. */
+    val tool = MutableStateFlow(ClockTool.ALARMS)
 
     /** Floating timer / stopwatch window shown over other apps. */
     val floating = FloatingClock(context, this)
 
     private val alarmManager: AlarmManager get() = context.getSystemService(AlarmManager::class.java)
+
+    /** Called when a timer runs out (on the main thread). Set by the app to reward linked habits. */
+    var onTimerFinished: ((TimerState) -> Unit)? = null
+
+    /** Called when the bedtime schedule changes. Set by the app to keep the Shield's bedtime schedule in step. */
+    var onBedtimeChanged: ((Bedtime) -> Unit)? = null
 
     // ---- Stopwatch ----
 
@@ -80,8 +89,8 @@ class ClockManager(
 
     // ---- Timer ----
 
-    fun timerStart(durationMs: Long, label: String = value.timer.label) =
-        updateTimer { it.start(now(), durationMs, label.trim()) }
+    fun timerStart(durationMs: Long, label: String = value.timer.label, habitId: String? = null) =
+        updateTimer { it.start(now(), durationMs, label.trim(), habitId) }
 
     fun timerPause() = updateTimer { it.pause(now()) }
     fun timerResume() = updateTimer { it.resume(now()) }
@@ -113,6 +122,7 @@ class ClockManager(
         }
         store.update { it.copy(timer = t.cancel()) }
         scheduleTimer()
+        onTimerFinished?.invoke(t)
         val s = value.settings
         ring(Ringing(RingKind.TIMER, null, t.label, s.timerRingtone, s.timerVibrate, canSnooze = true))
     }
@@ -128,7 +138,7 @@ class ClockManager(
 
     fun deletePreset(id: String) = store.update { s -> s.copy(presets = s.presets.filterNot { it.id == id }) }
 
-    fun startPreset(p: TimerPreset) = timerStart(p.durationMs, p.name)
+    fun startPreset(p: TimerPreset) = timerStart(p.durationMs, p.name, p.habitId)
 
     // ---- Settings ----
 
@@ -186,6 +196,9 @@ class ClockManager(
 
     fun alarm(id: String): Alarm? = value.alarms.firstOrNull { it.id == id }
 
+    /** Alarms the user made, without the bedtime wake-up alarm (which the Bedtime tab manages). */
+    fun userAlarms(state: ClockState = value): List<Alarm> = state.alarms.filter { it.id != Bedtime.ALARM_ID }
+
     /** The soonest alarm that will ring, with its time. */
     fun nextAlarm(state: ClockState = value): Pair<Alarm, Long>? =
         state.alarms.mapNotNull { a -> AlarmSchedule.nextFire(a, now())?.let { a to it } }.minByOrNull { it.second }
@@ -230,7 +243,12 @@ class ClockManager(
         store.update { s -> s.copy(alarms = s.alarms.map { if (it.id == id) after else it }) }
         scheduleAlarm(after)
         Notifications.cancelUpcoming(context, id)
-        ring(Ringing(RingKind.ALARM, id, a.label, a.ringtone, a.vibrate, after.canSnooze, a.snoozeMinutes))
+        ring(
+            Ringing(
+                RingKind.ALARM, id, a.label.ifBlank { if (id == Bedtime.ALARM_ID) context.getString(R.string.clock_good_morning) else "" }, a.ringtone, a.vibrate,
+                after.canSnooze, a.snoozeMinutes, value.settings.snoozePrice(after),
+            ),
+        )
     }
 
     /** Snoozes a ringing alarm; returns false if it has no snoozes left. */
@@ -248,6 +266,92 @@ class ClockManager(
         if (a.deleteAfterRing && !a.repeats) deleteAlarm(id)
         else saveAlarm(a.copy(snoozeCount = 0, snoozedUntil = null))
     }
+
+    // ---- Bedtime ----
+
+    fun updateBedtime(f: (Bedtime) -> Bedtime) {
+        val b = store.update { it.copy(bedtime = f(it.bedtime)) }.bedtime
+        saveAlarm(BedtimeSchedule.wakeAlarm(b, alarm(Bedtime.ALARM_ID)))
+        scheduleBedtime()
+        onBedtimeChanged?.invoke(b)
+    }
+
+    /** Changes the wake-up alarm's sound, vibration or snooze (its time comes from the bedtime schedule). */
+    fun updateWakeAlarm(f: (Alarm) -> Alarm) {
+        val b = value.bedtime
+        val current = alarm(Bedtime.ALARM_ID) ?: BedtimeSchedule.wakeAlarm(b, null)
+        saveAlarm(BedtimeSchedule.wakeAlarm(b, f(current)))
+    }
+
+    private fun scheduleBedtime() {
+        val b = value.bedtime
+        val reminder = broadcast(ClockReceiver.ACTION_BEDTIME_REMINDER, null)
+        val boundary = broadcast(ClockReceiver.ACTION_BEDTIME_BOUNDARY, null)
+        alarmManager.cancel(reminder)
+        alarmManager.cancel(boundary)
+        val t = now()
+        val bed = BedtimeSchedule.nextBedtime(b, t)
+        if (bed != null && b.reminderMinutes > 0) {
+            val at = bed - b.reminderMinutes * 60_000L
+            // If we're already inside the reminder window, wait for the next night.
+            val next = if (at > t) at else BedtimeSchedule.nextBedtime(b, bed)?.minus(b.reminderMinutes * 60_000L)
+            next?.let { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it, reminder) }
+        }
+        if (b.dnd || value.dndByBedtime) {
+            BedtimeSchedule.nextBoundary(b, t)?.let { alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it + 1_000, boundary) }
+        }
+        applyDnd()
+    }
+
+    /** Called by [ClockReceiver] shortly before bedtime. */
+    fun onBedtimeReminder() {
+        val b = value.bedtime
+        val bed = BedtimeSchedule.nextBedtime(b, now())
+        if (bed != null && b.reminderMinutes > 0 && bed - now() <= b.reminderMinutes * 60_000L + REMINDER_SLACK_MS) {
+            Notifications.bedtimeReminder(context, b, bed)
+        }
+        scheduleBedtime()
+    }
+
+    /** Called by [ClockReceiver] when bedtime starts or ends. */
+    fun onBedtimeBoundary() = scheduleBedtime()
+
+    /** Whether the user has let OpenFocus change Do Not Disturb. */
+    fun canUseDnd(): Boolean = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+
+    /** Turns Do Not Disturb on for the night and back off in the morning, only undoing our own change. */
+    private fun applyDnd() {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!nm.isNotificationPolicyAccessGranted) return
+        val b = value.bedtime
+        val night = b.dnd && BedtimeSchedule.currentNight(b, now()) != null
+        runCatching {
+            if (night && !value.dndByBedtime && nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+                nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                store.update { it.copy(dndByBedtime = true) }
+            } else if (!night && value.dndByBedtime) {
+                if (nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                }
+                store.update { it.copy(dndByBedtime = false) }
+            }
+        }
+    }
+
+    /** Start of the night the user may check in for now (from the reminder until an hour after bedtime). */
+    fun checkInNight(state: ClockState = value): Long? {
+        val b = state.bedtime
+        if (!b.enabled) return null
+        val t = now()
+        val window = maxOf(b.reminderMinutes, 30) * 60_000L
+        val night = BedtimeSchedule.currentNight(b, t)?.first?.takeIf { t - it <= CHECK_IN_LATE_MS }
+            ?: BedtimeSchedule.nextBedtime(b, t)?.takeIf { it - t <= window }
+        return night?.takeIf { it != state.lastCheckInNight }
+    }
+
+    internal fun recordCheckIn(night: Long) = store.update { it.copy(lastCheckInNight = night) }
+
+    internal fun recordWakeReward(day: Long) = store.update { it.copy(lastWakeRewardDay = day) }
 
     // ---- Ringing ----
 
@@ -269,6 +373,7 @@ class ClockManager(
     fun rescheduleAll() {
         value.alarms.forEach { scheduleAlarm(it) }
         scheduleTimer()
+        scheduleBedtime()
         Notifications.stopwatch(context, value.stopwatch, now())
     }
 
@@ -308,5 +413,7 @@ class ClockManager(
 
     companion object {
         private const val EARLY_FIRE_SLACK_MS = 5_000L
+        private const val CHECK_IN_LATE_MS = 60 * 60_000L
+        private const val REMINDER_SLACK_MS = 5 * 60_000L
     }
 }

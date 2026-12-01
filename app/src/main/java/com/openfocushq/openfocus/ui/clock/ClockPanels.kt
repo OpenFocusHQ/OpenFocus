@@ -1,4 +1,4 @@
-package com.openfocushq.openfocus.ui.focus
+package com.openfocushq.openfocus.ui.clock
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -74,13 +77,30 @@ import com.openfocushq.openfocus.ui.components.appContainer
 import com.openfocushq.openfocus.ui.theme.NumberStyle
 import com.openfocushq.openfocus.ui.theme.Success
 
+/** The Clock tab: alarms, stopwatch, timer and bedtime, in the OnePlus clock's order. */
+@Composable
+fun ClockScreen(nav: NavController) {
+    val c = appContainer()
+    val tool by c.clock.tool.collectAsState()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(stringResource(R.string.clock_title), style = MaterialTheme.typography.headlineMedium)
+        ClockTabs(tool) { c.clock.tool.value = it }
+        when (tool) {
+            ClockTool.ALARMS -> AlarmsPanel(nav)
+            ClockTool.STOPWATCH -> StopwatchPanel()
+            ClockTool.TIMER -> TimerPanel()
+            ClockTool.BEDTIME -> BedtimePanel()
+        }
+    }
+}
+
 @Composable
 fun ClockTabs(selected: ClockTool, onSelect: (ClockTool) -> Unit) {
     val labels = mapOf(
-        ClockTool.FOCUS to R.string.focus,
-        ClockTool.TIMER to R.string.clock_timer,
-        ClockTool.STOPWATCH to R.string.clock_stopwatch,
         ClockTool.ALARMS to R.string.clock_alarms,
+        ClockTool.STOPWATCH to R.string.clock_stopwatch,
+        ClockTool.TIMER to R.string.clock_timer,
+        ClockTool.BEDTIME to R.string.clock_bedtime,
     )
     TabRow(selectedTabIndex = selected.ordinal) {
         ClockTool.entries.forEach { t ->
@@ -138,10 +158,11 @@ fun TimerPanel() {
     val askNotifications = rememberNotificationAsk()
     PermissionHints(fullScreen = true)
     if (t.idle) {
-        TimerSetup(t, state.presets) { duration, label ->
-            askNotifications()
-            c.clock.timerStart(duration, label)
-        }
+        TimerSetup(
+            t, state.presets,
+            onStart = { duration, label -> askNotifications(); c.clock.timerStart(duration, label) },
+            onStartPreset = { p -> askNotifications(); c.clock.startPreset(p) },
+        )
     } else {
         RunningTimer(t)
     }
@@ -149,7 +170,7 @@ fun TimerPanel() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TimerSetup(t: TimerState, presets: List<TimerPreset>, onStart: (Long, String) -> Unit) {
+private fun TimerSetup(t: TimerState, presets: List<TimerPreset>, onStart: (Long, String) -> Unit, onStartPreset: (TimerPreset) -> Unit) {
     val total = t.durationMs / 1000
     var h by remember { mutableIntStateOf((total / 3600).toInt()) }
     var m by remember { mutableIntStateOf((total / 60 % 60).toInt()) }
@@ -188,7 +209,7 @@ private fun TimerSetup(t: TimerState, presets: List<TimerPreset>, onStart: (Long
     Text(stringResource(R.string.clock_common_timers_hint), style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        presets.forEach { p -> PresetCard(p, onClick = { onStart(p.durationMs, p.name) }, onLongClick = { editing = p }) }
+        presets.forEach { p -> PresetCard(p, onClick = { onStartPreset(p) }, onLongClick = { editing = p }) }
     }
     if (adding) PresetEditor(null, ms.takeIf { it > 0 } ?: 5 * 60_000L) { adding = false }
     editing?.let { p -> PresetEditor(p, p.durationMs) { editing = null } }
@@ -217,6 +238,10 @@ private fun PresetCard(p: TimerPreset, onClick: () -> Unit, onLongClick: () -> U
             Text(formatDuration(p.durationMs), style = MaterialTheme.typography.titleLarge)
             Text(p.name.ifBlank { stringResource(R.string.clock_timer) }, style = MaterialTheme.typography.bodySmall,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (p.habitId != null) {
+                Text(stringResource(R.string.clock_ticks_habit), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -230,6 +255,9 @@ private fun PresetEditor(preset: TimerPreset?, initialMs: Long, onDone: () -> Un
     var m by remember { mutableIntStateOf((total / 60 % 60).toInt()) }
     var s by remember { mutableIntStateOf((total % 60).toInt()) }
     var name by remember { mutableStateOf(preset?.name ?: "") }
+    var habitId by remember { mutableStateOf(preset?.habitId) }
+    val habits by remember { c.habits.observeStates() }.collectAsState(initial = emptyList())
+    val buildHabits = habits.filter { !it.isBreak }.map { it.habit }
     val ms = (h * 3600L + m * 60L + s) * 1000L
     val two = remember { (0..59).map { "%02d".format(it) } }
     AlertDialog(
@@ -246,11 +274,18 @@ private fun PresetEditor(preset: TimerPreset?, initialMs: Long, onDone: () -> Un
                 }
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(R.string.clock_name)) })
+                if (buildHabits.isNotEmpty()) {
+                    // Finishing this timer checks the habit off for today (and earns its XP).
+                    ChoiceRow(
+                        stringResource(R.string.clock_counts_towards_habit), habitId, listOf<String?>(null) + buildHabits.map { it.id },
+                        label = { id -> buildHabits.firstOrNull { it.id == id }?.title ?: stringResource(R.string.clock_no_habit) },
+                    ) { habitId = it }
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = ms > 0, onClick = {
-                c.clock.savePreset(preset?.copy(name = name.trim(), durationMs = ms) ?: c.clock.newPreset(name, ms))
+                c.clock.savePreset(preset?.copy(name = name.trim(), durationMs = ms, habitId = habitId) ?: c.clock.newPreset(name, ms).copy(habitId = habitId))
                 onDone()
             }) { Text(stringResource(R.string.clock_save)) }
         },
@@ -377,7 +412,8 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
     var picked by remember { mutableStateOf(initialSelection) }
     var confirmDelete by remember { mutableStateOf(false) }
     // Ignore ids that no longer exist (e.g. deleted from a notification meanwhile).
-    val ids = state.alarms.map { it.id }.toSet()
+    val alarms = c.clock.userAlarms(state)
+    val ids = alarms.map { it.id }.toSet()
     val selected = picked intersect ids
     val selecting = selected.isNotEmpty()
 
@@ -388,7 +424,7 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
             IconButton(onClick = { picked = emptySet() }) { Icon(Icons.Filled.Close, stringResource(R.string.clock_cancel)) }
             Text(pluralStringResource(R.plurals.clock_n_selected, selected.size, selected.size),
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            val all = selected.size == state.alarms.size
+            val all = selected.size == alarms.size
             TextButton(onClick = { picked = if (all) emptySet() else ids }) {
                 Icon(Icons.Filled.SelectAll, null)
                 Spacer(Modifier.width(4.dp))
@@ -400,6 +436,7 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
         }
     } else {
         PermissionHints(fullScreen = state.alarms.any { it.enabled })
+        BedtimeSummary(state, now) { c.clock.tool.value = ClockTool.BEDTIME }
         val next = remember(state, now) { c.clock.nextAlarm(state) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -418,7 +455,7 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
                 Text(stringResource(R.string.clock_add_alarm))
             }
         }
-        if (state.alarms.isEmpty()) {
+        if (alarms.isEmpty()) {
             Text(stringResource(R.string.clock_alarms_empty), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
@@ -426,7 +463,7 @@ fun AlarmsPanel(nav: NavController, initialSelection: Set<String> = emptySet()) 
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    state.alarms.forEach { a ->
+    alarms.forEach { a ->
         AlarmCard(
             a, now, selecting = selecting, isSelected = a.id in selected,
             onClick = {

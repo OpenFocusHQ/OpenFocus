@@ -74,15 +74,18 @@ class RingActivity : ComponentActivity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
-        val clock = (application as OpenFocusApp).container.clock
+        val container = (application as OpenFocusApp).container
+        val clock = container.clock
         setContent {
             OpenFocusTheme {
                 val ringing by clock.ringing.collectAsState()
+                val profile by remember { container.db.profileDao().observe() }.collectAsState(initial = null)
+                coins = profile?.coins
                 // Dismissed from the notification (or auto-silenced): nothing left to show.
                 LaunchedEffect(ringing) { if (ringing == null) finish() }
                 ringing?.let { r ->
                     RingContent(
-                        r,
+                        r, coins,
                         onDismiss = { send(RingService.ACTION_DISMISS) },
                         onSnooze = { send(if (r.kind == RingKind.TIMER) RingService.ACTION_ADD_MINUTE else RingService.ACTION_SNOOZE) },
                     )
@@ -90,6 +93,11 @@ class RingActivity : ComponentActivity() {
             }
         }
     }
+
+    /** The hero's coins, for showing whether a paid snooze is affordable (null while loading). */
+    private var coins: Long? = null
+
+    private fun affordable(r: Ringing) = r.snoozeCost <= 0 || (coins ?: 0) >= r.snoozeCost
 
     private fun send(action: String) {
         startService(RingService.actionIntent(this, action))
@@ -107,8 +115,9 @@ class RingActivity : ComponentActivity() {
             VolumeButtonAction.SNOOZE -> send(
                 when {
                     r.kind == RingKind.TIMER -> RingService.ACTION_DISMISS
-                    r.canSnooze -> RingService.ACTION_SNOOZE
-                    else -> RingService.ACTION_DISMISS
+                    r.canSnooze && affordable(r) -> RingService.ACTION_SNOOZE
+                    // Can't snooze (or pay for it): let the keys change the volume rather than stop the alarm.
+                    else -> return super.onKeyDown(keyCode, event)
                 },
             )
         }
@@ -117,7 +126,7 @@ class RingActivity : ComponentActivity() {
 }
 
 @Composable
-fun RingContent(r: Ringing, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+fun RingContent(r: Ringing, coins: Long?, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1_000) } }
@@ -142,10 +151,23 @@ fun RingContent(r: Ringing, onDismiss: () -> Unit, onSnooze: () -> Unit) {
             }
             Spacer(Modifier.weight(1f))
             if (r.canSnooze) {
-                Button(onClick = onSnooze, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                val paid = !timer && r.snoozeCost > 0
+                val canPay = !paid || coins == null || coins >= r.snoozeCost
+                Button(onClick = onSnooze, enabled = canPay, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                     Text(
-                        if (timer) stringResource(R.string.clock_plus_one_minute) else stringResource(R.string.clock_snooze_n, r.snoozeMinutes),
+                        when {
+                            timer -> stringResource(R.string.clock_plus_one_minute)
+                            paid -> stringResource(R.string.clock_snooze_n_cost, r.snoozeMinutes, r.snoozeCost)
+                            else -> stringResource(R.string.clock_snooze_n, r.snoozeMinutes)
+                        },
                         style = MaterialTheme.typography.titleMedium,
+                    )
+                }
+                if (paid && coins != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(if (canPay) R.string.clock_you_have_coins else R.string.clock_not_enough_coins, coins),
+                        style = MaterialTheme.typography.bodyMedium, color = onColor, textAlign = TextAlign.Center,
                     )
                 }
             }

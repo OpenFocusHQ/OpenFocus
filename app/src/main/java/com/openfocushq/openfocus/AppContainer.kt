@@ -16,6 +16,8 @@ import com.openfocushq.openfocus.data.repo.ShopRepository
 import com.openfocushq.openfocus.data.sync.OfflineSyncGateway
 import com.openfocushq.openfocus.data.sync.SyncGateway
 import com.openfocushq.openfocus.clock.ClockManager
+import com.openfocushq.openfocus.clock.ClockRewards
+import kotlinx.coroutines.launch
 import com.openfocushq.openfocus.clock.ClockStore
 import com.openfocushq.openfocus.focus.FocusManager
 import com.openfocushq.openfocus.game.GameEngine
@@ -35,6 +37,10 @@ class AppContainer(context: Context) {
     val focus = FocusManager(appContext, db, game, settings, appScope)
     val clock = ClockManager(appContext, ClockStore(appContext))
     val usage = UsageTracker(appContext)
+    val clockRewards = ClockRewards(appContext, clock, game, habits, appScope).also {
+        // Bedtime's "block distracting apps" option is a Shield schedule that we keep in step.
+        clock.onBedtimeChanged = { b -> appScope.launch { blocks.syncBedtime(b) } }
+    }
     val quests = QuestRepository(db, game, settings, Strings.of(appContext)).also { q -> game.listeners += { e -> q.onEvent(e) } }
 
     /** Swap for a real implementation to enable online features. */

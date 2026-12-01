@@ -1,4 +1,4 @@
-package com.openfocushq.openfocus.ui.focus
+package com.openfocushq.openfocus.ui.clock
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,6 +59,11 @@ fun ClockSettingsScreen(nav: NavController) {
         SectionHeader(stringResource(R.string.clock_alarms))
         Card(shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                ChoiceRow(
+                    stringResource(R.string.clock_snooze_cost), s.snoozeCost, ClockSettings.SNOOZE_COST_CHOICES,
+                    label = { if (it == 0) stringResource(R.string.clock_snooze_cost_free) else stringResource(R.string.clock_snooze_cost_n, it) },
+                ) { v -> set { it.copy(snoozeCost = v) } }
+                HorizontalDivider()
                 ChoiceRow(
                     stringResource(R.string.clock_ring_duration), s.ringMinutes, ClockSettings.RING_MINUTE_CHOICES,
                     label = { stringResource(R.string.clock_min, it) },

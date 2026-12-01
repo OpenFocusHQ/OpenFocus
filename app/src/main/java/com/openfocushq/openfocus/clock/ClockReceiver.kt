@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.openfocushq.openfocus.OpenFocusApp
+import com.openfocushq.openfocus.notifications.Notifications
+import kotlinx.coroutines.launch
 
 /** Not exported: alarm/timer firing, upcoming-alarm notices, and the buttons on clock notifications. */
 class ClockReceiver : BroadcastReceiver() {
@@ -14,6 +16,20 @@ class ClockReceiver : BroadcastReceiver() {
             ACTION_TIMER -> clock.onTimerFired()
             ACTION_UPCOMING -> intent.getStringExtra(EXTRA_ID)?.let { clock.onUpcoming(it) }
             ACTION_SKIP_NEXT -> intent.getStringExtra(EXTRA_ID)?.let { clock.skipNext(it) }
+            ACTION_BEDTIME_REMINDER -> clock.onBedtimeReminder()
+            ACTION_BEDTIME_BOUNDARY -> clock.onBedtimeBoundary()
+            ACTION_BEDTIME_CHECK_IN -> {
+                val container = (context.applicationContext as OpenFocusApp).container
+                val pending = goAsync()
+                container.appScope.launch {
+                    try {
+                        container.clockRewards.checkIn()
+                        Notifications.cancelBedtime(context)
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
             ACTION_TIMER_PAUSE -> clock.timerPause()
             ACTION_TIMER_RESUME -> clock.timerResume()
             ACTION_TIMER_CANCEL -> clock.timerCancel()
@@ -27,6 +43,9 @@ class ClockReceiver : BroadcastReceiver() {
         const val ACTION_TIMER = "com.openfocushq.openfocus.clock.TIMER"
         const val ACTION_UPCOMING = "com.openfocushq.openfocus.clock.UPCOMING"
         const val ACTION_SKIP_NEXT = "com.openfocushq.openfocus.clock.SKIP_NEXT"
+        const val ACTION_BEDTIME_REMINDER = "com.openfocushq.openfocus.clock.BEDTIME_REMINDER"
+        const val ACTION_BEDTIME_BOUNDARY = "com.openfocushq.openfocus.clock.BEDTIME_BOUNDARY"
+        const val ACTION_BEDTIME_CHECK_IN = "com.openfocushq.openfocus.clock.BEDTIME_CHECK_IN"
         const val ACTION_TIMER_PAUSE = "com.openfocushq.openfocus.clock.TIMER_PAUSE"
         const val ACTION_TIMER_RESUME = "com.openfocushq.openfocus.clock.TIMER_RESUME"
         const val ACTION_TIMER_CANCEL = "com.openfocushq.openfocus.clock.TIMER_CANCEL"

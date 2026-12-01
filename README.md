@@ -5,9 +5,9 @@
 OpenFocus mixes ideas from a few kinds of apps: an app blocker and a pause-before-you-scroll screen, a focus timer, a Habitica-style hero with XP, HP and coins, and an "ascent" view where each long-term goal is a mountain you climb.
 Everything stays on your device: there are no accounts, no analytics and no network permission.
 
-| Today | Habits | Focus | Goal ascent | Shield | Hero |
-|---|---|---|---|---|---|
-| ![](docs/screenshots/today.png) | ![](docs/screenshots/habits.png) | ![](docs/screenshots/focus.png) | ![](docs/screenshots/goal_detail.png) | ![](docs/screenshots/shield.png) | ![](docs/screenshots/hero.png) |
+| Today | Habits | Focus | Clock | Goal ascent | Shield | Hero |
+|---|---|---|---|---|---|---|
+| ![](docs/screenshots/today.png) | ![](docs/screenshots/habits.png) | ![](docs/screenshots/focus.png) | ![](docs/screenshots/alarms.png) | ![](docs/screenshots/goal_detail.png) | ![](docs/screenshots/shield.png) | ![](docs/screenshots/hero.png) |
 
 Dark theme: [`docs/screenshots/dark/`](docs/screenshots/dark)
 
@@ -51,16 +51,13 @@ Dark theme: [`docs/screenshots/dark/`](docs/screenshots/dark)
 - You can link a session to a long-term goal. A weekly chart and session history show how you've been doing.
 - Ending a session early still gives partial credit, so stopping is never worse than not starting.
 
-### ⏰ Timer, stopwatch and alarms
-Three more tabs on the Focus screen, with roughly the feature set of a phone's built-in clock app:
+### ⏰ Clock: alarms, stopwatch, timer and bedtime
+A tab of its own, with roughly the feature set of a phone's built-in clock app, tied into the game:
 
-| Timer | Common timers | Stopwatch | Alarms | Edit alarm | Select & delete | Ringing | Clock settings |
-|---|---|---|---|---|---|---|---|
-| ![](docs/screenshots/timer.png) | ![](docs/screenshots/timer_setup.png) | ![](docs/screenshots/stopwatch.png) | ![](docs/screenshots/alarms.png) | ![](docs/screenshots/alarm_editor.png) | ![](docs/screenshots/alarms_selecting.png) | ![](docs/screenshots/alarm_ringing.png) | ![](docs/screenshots/clock_settings.png) |
+| Alarms | Edit alarm | Select & delete | Ringing | Stopwatch | Timer | Common timers | Bedtime | Clock settings |
+|---|---|---|---|---|---|---|---|---|
+| ![](docs/screenshots/alarms.png) | ![](docs/screenshots/alarm_editor.png) | ![](docs/screenshots/alarms_selecting.png) | ![](docs/screenshots/alarm_ringing.png) | ![](docs/screenshots/stopwatch.png) | ![](docs/screenshots/timer.png) | ![](docs/screenshots/timer_setup.png) | ![](docs/screenshots/bedtime.png) | ![](docs/screenshots/clock_settings.png) |
 
-- **Timer:** set hours, minutes and seconds on scroll wheels. **Common timers** (e.g. *Tea · 3:00*) start with one tap; touch and hold one to rename, change or delete it. While it runs you can pause it, add a minute or cancel it, in the app or from its notification. It has its own sound and vibration setting.
-- **Stopwatch:** laps, with the fastest and slowest lap highlighted. It keeps running while the app is closed.
-- **Floating window:** pop the running timer or stopwatch into a small bubble that stays on top of other apps. Drag it anywhere and tap it to come back. This needs the *display over other apps* permission.
 - **Alarms:**
   - Repeat once, on weekdays, every day, or any mix of days. Each alarm can have a label.
   - Its own **ringtone**: the default, any of the phone's sounds, an audio file, or silent.
@@ -71,12 +68,29 @@ Three more tabs on the Focus screen, with roughly the feature set of a phone's b
   - Saving shows how long until the alarm rings.
 - **Delete several alarms at once:** touch and hold an alarm, tick others (or *All*), then delete them.
 - **Ringing:** the sound plays at alarm volume over the lock screen. Swipe up to stop it, or tap Snooze.
+- **Stopwatch:** laps, with the fastest and slowest lap highlighted. It keeps running while the app is closed.
+- **Timer:** set hours, minutes and seconds on scroll wheels. **Common timers** (e.g. *Tea · 3:00*) start with one tap; touch and hold one to edit or delete it. While it runs you can pause it, add a minute or cancel it, in the app or from its notification.
+- **Floating window:** pop the running timer or stopwatch into a draggable bubble over other apps. This needs the *display over other apps* permission.
+- **Bedtime:**
+  - Choose a bedtime and a wake-up time and the nights they apply to. A 24-hour dial shows the night and how much sleep you'll get.
+  - A **reminder** before bedtime (15–60 min) and a **wake-up alarm** with its own sound, vibration and snooze.
+  - Optional **Do Not Disturb** overnight. OpenFocus only turns off DND it turned on itself, and alarms still ring.
+  - Optional **app blocking** overnight: this adds a *Bedtime* schedule to the Shield.
 - **Clock settings:**
+  - Snooze cost.
   - Ring duration (1–30 min). After it, the alarm snoozes if it can, otherwise it stops.
   - What the volume buttons do while an alarm rings: change volume, snooze or stop.
   - Gradually increase volume.
   - An **upcoming alarm** notification an hour before, with *Skip this one*.
-  - The sound new alarms start with.
+  - The sound new alarms start with, plus the timer's sound and vibration.
+
+**How the clock plays into the game:**
+- **Snoozing costs coins:** 5 for the first snooze, 10 for the next, and so on. You can change the price or make it free in Clock settings. If you can't afford a snooze, the alarm keeps ringing, and the ringing screen shows your balance.
+- **Up on the first ring:** stopping a morning alarm without snoozing earns +10 XP and 3 coins, once a day.
+- **Bedtime check-in:** tapping *Heading to bed* (on the reminder notification, the Bedtime tab or Today), from the reminder until an hour after bedtime, earns +10 XP and 2 coins, once a night.
+- **Quests:** both of these also hit the current quest boss and can drop quest items.
+- **Common timers can count towards a habit:** link *Plank · 1:00* to your *Plank* habit, and finishing the timer checks it off (with the habit's usual XP).
+- **Today screen:** shows your next alarm and tonight's bedtime.
 - **Reliability:** alarms are set up again after a reboot or a time-zone change. On Android 12+, allow *exact alarms* (and on Android 14+, *full-screen alerts*); the app shows a banner with a button to the right setting.
 
 ### ✅ Habits

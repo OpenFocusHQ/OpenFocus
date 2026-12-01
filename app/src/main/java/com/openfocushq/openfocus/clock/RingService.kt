@@ -17,6 +17,11 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import android.widget.Toast
+import com.openfocushq.openfocus.R
 import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.notifications.Notifications
 
@@ -34,7 +39,7 @@ class RingService : Service() {
     private var rampStartedAt = 0L
     private val autoSilence = Runnable {
         val r = clock.ringing.value
-        if (r?.kind == RingKind.ALARM && r.canSnooze) snooze(r) else dismiss()
+        if (r?.kind == RingKind.ALARM && r.canSnooze) snooze(r, auto = true) else dismiss()
     }
     private val ramp = object : Runnable {
         override fun run() {
@@ -45,7 +50,8 @@ class RingService : Service() {
         }
     }
 
-    private val clock get() = (application as OpenFocusApp).container.clock
+    private val container get() = (application as OpenFocusApp).container
+    private val clock get() = container.clock
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,6 +66,7 @@ class RingService : Service() {
                     vibrate = intent.getBooleanExtra(EXTRA_VIBRATE, true),
                     canSnooze = intent.getBooleanExtra(EXTRA_CAN_SNOOZE, true),
                     snoozeMinutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, Alarm.DEFAULT_SNOOZE_MINUTES),
+                    snoozeCost = intent.getIntExtra(EXTRA_SNOOZE_COST, 0),
                 )
                 ServiceCompat.startForeground(
                     this, Notifications.RING_ID, Notifications.ringing(this, r),
@@ -82,19 +89,36 @@ class RingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun snooze(r: Ringing) {
+    /**
+     * Snoozes [r]. Snoozing costs coins: if the hero can't pay (or no snoozes are left), a tap keeps
+     * the alarm ringing with a note, while the automatic snooze at the end of the ring stops it.
+     */
+    private fun snooze(r: Ringing, auto: Boolean = false) {
         if (r.kind == RingKind.TIMER) {
             clock.timerStart(60_000, r.label)
             finish()
             return
         }
-        val snoozed = r.alarmId?.let { clock.snooze(it) } ?: false
-        if (!snoozed) clock.onRingDismissed(r)
-        finish()
+        val id = r.alarmId ?: return dismiss()
+        container.appScope.launch {
+            val snoozed = container.clockRewards.snooze(id)
+            withContext(Dispatchers.Main) {
+                when {
+                    snoozed -> finish()
+                    auto -> { clock.onRingDismissed(r); finish() }
+                    else -> Toast.makeText(this@RingService, getString(R.string.clock_cant_afford_snooze, r.snoozeCost), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     private fun dismiss() {
-        clock.ringing.value?.let { clock.onRingDismissed(it) }
+        clock.ringing.value?.let { r ->
+            container.appScope.launch {
+                container.clockRewards.dismissed(r) // first-ring reward, before the snooze count resets
+                clock.onRingDismissed(r)
+            }
+        }
         finish()
     }
 
@@ -193,6 +217,7 @@ class RingService : Service() {
         private const val EXTRA_VIBRATE = "vibrate"
         private const val EXTRA_CAN_SNOOZE = "canSnooze"
         private const val EXTRA_SNOOZE_MINUTES = "snoozeMinutes"
+        private const val EXTRA_SNOOZE_COST = "snoozeCost"
         private const val MIN_VOLUME = 0.05f
         private const val RAMP_STEP_MS = 1_000L
 
@@ -201,6 +226,7 @@ class RingService : Service() {
                 .putExtra(EXTRA_KIND, r.kind.name).putExtra(EXTRA_ALARM_ID, r.alarmId).putExtra(EXTRA_LABEL, r.label)
                 .putExtra(EXTRA_RINGTONE, r.ringtone).putExtra(EXTRA_VIBRATE, r.vibrate)
                 .putExtra(EXTRA_CAN_SNOOZE, r.canSnooze).putExtra(EXTRA_SNOOZE_MINUTES, r.snoozeMinutes)
+                .putExtra(EXTRA_SNOOZE_COST, r.snoozeCost)
 
         fun actionIntent(context: Context, action: String): Intent = Intent(context, RingService::class.java).setAction(action)
     }

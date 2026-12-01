@@ -205,6 +205,8 @@ class QuestRepository(
             EventTypes.RESISTED -> GameRules.RESIST_DAMAGE
             EventTypes.MILESTONE_DONE -> GameRules.MILESTONE_DAMAGE
             EventTypes.GOAL_DONE -> GameRules.GOAL_DAMAGE
+            EventTypes.WOKE_UP -> GameRules.WAKE_DAMAGE
+            EventTypes.BEDTIME_CHECK_IN -> GameRules.BEDTIME_DAMAGE
             else -> 0
         }
         if (damage > 0) {

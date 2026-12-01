@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
-import com.openfocushq.openfocus.ui.focus.AlarmsPanel
+import com.openfocushq.openfocus.ui.clock.AlarmsPanel
 import com.openfocushq.openfocus.OpenFocusApp
 import com.openfocushq.openfocus.clock.Alarm
 import com.openfocushq.openfocus.clock.AlarmSchedule
@@ -156,6 +156,11 @@ open class ScreenshotTest {
     @Test fun timerSetup() { seed(); seedClock(); app.container.clock.timerCancel(); shoot("timer_setup", "timer") }
     @Test fun stopwatch() { seed(); seedClock(); shoot("stopwatch", "stopwatch") }
     @Test fun alarms() { seed(); seedClock(); shoot("alarms", "alarms") }
+    @Test fun bedtime() {
+        seed(); seedClock()
+        app.container.clock.updateBedtime { it.copy(enabled = true, bedHour = 22, bedMinute = 30, wakeHour = 6, wakeMinute = 45, days = setOf(1, 2, 3, 4, 7), blockApps = true) }
+        shoot("bedtime", "bedtime")
+    }
     @Test fun alarmEditor() { seed(); seedClock(); shoot("alarm_editor", "alarm_edit/$gymId") }
     @Test fun clockSettings() { seed(); seedClock(); shoot("clock_settings", "clock_settings") }
     @Test fun alarmsSelecting() {
@@ -168,7 +173,7 @@ open class ScreenshotTest {
         }
     }
     @Test fun alarmRinging() {
-        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "Gym"), onDismiss = {}, onSnooze = {}) }
+        shoot("alarm_ringing", null) { RingContent(Ringing(RingKind.ALARM, null, "Gym", snoozeCost = 5), 135L, onDismiss = {}, onSnooze = {}) }
     }
 
     @Test fun settings() { seed(); shoot("settings", "settings") }

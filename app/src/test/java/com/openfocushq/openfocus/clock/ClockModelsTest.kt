@@ -109,3 +109,57 @@ class ClockModelsTest {
         assertEquals("0:01.25", formatDuration(1_250, hundredths = true))
     }
 }
+
+class BedtimeScheduleTest {
+    private val zone = ZoneId.of("Europe/London")
+    private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int) = LocalDateTime.of(y, mo, d, h, mi).atZone(zone).toInstant().toEpochMilli()
+
+    // 2026-12-04 is a Friday.
+    private val weeknights = Bedtime(enabled = true, bedHour = 23, bedMinute = 0, wakeHour = 7, wakeMinute = 0, days = setOf(1, 2, 3, 4, 7))
+
+    @Test fun sleepLengthAndWakeDaysWrapPastMidnight() {
+        assertEquals(8 * 60, BedtimeSchedule.sleepMinutes(weeknights))
+        // Sunday-Thursday nights wake up Monday-Friday.
+        assertEquals(setOf(1, 2, 3, 4, 5), BedtimeSchedule.wakeDays(weeknights))
+        val nap = weeknights.copy(bedHour = 13, wakeHour = 14)
+        assertEquals(60, BedtimeSchedule.sleepMinutes(nap))
+        assertEquals(nap.days, BedtimeSchedule.wakeDays(nap))
+    }
+
+    @Test fun currentNightCoversTheEarlyMorning() {
+        // Thursday night into Friday morning.
+        assertEquals(at(2026, 12, 3, 23, 0) to at(2026, 12, 4, 7, 0), BedtimeSchedule.currentNight(weeknights, at(2026, 12, 4, 3, 0), zone))
+        // Friday night isn't a bedtime night.
+        assertNull(BedtimeSchedule.currentNight(weeknights, at(2026, 12, 4, 23, 30), zone))
+        // Next bedtime after Friday evening is Sunday.
+        assertEquals(at(2026, 12, 6, 23, 0), BedtimeSchedule.nextBedtime(weeknights, at(2026, 12, 4, 20, 0), zone))
+        assertNull(BedtimeSchedule.nextBedtime(weeknights.copy(enabled = false), 0, zone))
+    }
+
+    @Test fun nextBoundaryIsTheEndOfTonightOrTheNextStart() {
+        assertEquals(at(2026, 12, 4, 7, 0), BedtimeSchedule.nextBoundary(weeknights, at(2026, 12, 4, 3, 0), zone))
+        assertEquals(at(2026, 12, 6, 23, 0), BedtimeSchedule.nextBoundary(weeknights, at(2026, 12, 4, 8, 0), zone))
+    }
+
+    @Test fun wakeAlarmFollowsTheScheduleButKeepsSoundChoices() {
+        val custom = Alarm(Bedtime.ALARM_ID, 6, 0, ringtone = "content://x", vibrate = false, snoozeMinutes = 5)
+        val a = BedtimeSchedule.wakeAlarm(weeknights, custom)
+        assertEquals(7, a.hour)
+        assertEquals(setOf(1, 2, 3, 4, 5), a.days)
+        assertEquals("content://x", a.ringtone)
+        assertFalse(a.vibrate)
+        assertTrue(a.enabled)
+        assertFalse(BedtimeSchedule.wakeAlarm(weeknights.copy(wakeAlarm = false), custom).enabled)
+    }
+
+    @Test fun daysMaskMatchesTheShield() {
+        assertEquals(0b1000001, BedtimeSchedule.daysMask(setOf(1, 7)))
+    }
+
+    @Test fun snoozePriceRisesWithEachSnooze() {
+        val s = ClockSettings(snoozeCost = 5)
+        assertEquals(5, s.snoozePrice(Alarm("a", 7, 0)))
+        assertEquals(15, s.snoozePrice(Alarm("a", 7, 0, snoozeCount = 2)))
+        assertEquals(0, ClockSettings(snoozeCost = 0).snoozePrice(Alarm("a", 7, 0, snoozeCount = 2)))
+    }
+}

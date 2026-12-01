@@ -1,4 +1,4 @@
-package com.openfocushq.openfocus.ui.focus
+package com.openfocushq.openfocus.ui.clock
 
 import android.Manifest
 import android.app.Activity
@@ -14,6 +14,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -406,4 +413,52 @@ internal fun formatDayTime(millis: Long): String {
 internal fun formatTime(millis: Long): String {
     val context = LocalContext.current
     return remember(millis) { DateFormat.getTimeFormat(context).format(Date(millis)) }
+}
+
+/** Hour and minute wheels, with an AM/PM wheel when the phone uses 12-hour time. */
+@Composable
+internal fun TimeWheels(hour: Int, minute: Int, is24: Boolean, onChange: (Int, Int) -> Unit) {
+    val minutes = remember { (0..59).map { "%02d".format(it) } }
+    var h by remember { mutableIntStateOf(hour) }
+    var m by remember { mutableIntStateOf(minute) }
+    fun emit() = onChange(h, m)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (is24) {
+            NumberWheel(remember { (0..23).map { "%02d".format(it) } }, h, { h = it; emit() }, stringResource(R.string.clock_hours), width = 88.dp)
+        } else {
+            // Wheel shows 12, 1, ... 11; index 0 is 12.
+            NumberWheel(remember { listOf("12") + (1..11).map { "$it" } }, h % 12, { h = it + if (h >= 12) 12 else 0; emit() },
+                stringResource(R.string.clock_hours), width = 88.dp)
+        }
+        Text(":", style = MaterialTheme.typography.headlineMedium)
+        NumberWheel(minutes, m, { m = it; emit() }, stringResource(R.string.clock_minutes), width = 88.dp)
+        if (!is24) {
+            val ampm = remember { java.text.DateFormatSymbols.getInstance().amPmStrings.toList() }
+            NumberWheel(ampm, if (h >= 12) 1 else 0, { h = h % 12 + it * 12; emit() }, stringResource(R.string.clock_am_pm),
+                cyclic = false, width = 72.dp)
+        }
+    }
+}
+
+/** One toggle per weekday, Monday first. */
+@Composable
+internal fun DayPicker(days: Set<Int>, onChange: (Set<Int>) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        DayOfWeek.entries.forEach { d ->
+            val selected = d.value in days
+            val bg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
+            val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(bg)
+                    .clickable { onChange(if (selected) days - d.value else days + d.value) }
+                    .semantics {
+                        role = Role.Checkbox; this.selected = selected
+                        contentDescription = d.getDisplayName(TextStyle.FULL, Locale.getDefault())
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(d.getDisplayName(TextStyle.NARROW, Locale.getDefault()), color = fg, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
 }

@@ -117,12 +117,26 @@ object GameRules {
     const val RESIST_DAMAGE = 5
     const val MILESTONE_DAMAGE = 25
     const val GOAL_DAMAGE = 100
+    const val WAKE_DAMAGE = 10
+    const val BEDTIME_DAMAGE = 10
+
+    // ---- Clock ----
+
+    /** Getting up on the first ring (no snooze), once a day. */
+    const val WAKE_XP = 10
+    const val WAKE_COINS = 3
+    /** Heading to bed on time, once a night. */
+    const val BEDTIME_XP = 10
+    const val BEDTIME_COINS = 2
+    /** A first-ring reward only counts for alarms in the morning, so a quick test alarm can't farm it. */
+    val WAKE_REWARD_HOURS = 3 until 13
 
     /** Chance (0..1) that an action drops a collectable during a collection quest. */
     fun dropChance(eventType: String): Double = when (eventType) {
         "habit_done" -> 0.4
         "focus_done", "milestone_done", "goal_done" -> 1.0
         "resisted" -> 0.25
+        "woke_up", "bedtime_check_in" -> 0.5
         else -> 0.0
     }
 
